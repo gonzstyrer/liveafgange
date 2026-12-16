@@ -6,12 +6,14 @@
   const MAX_STOPS_FOR_BOARDS = 20;
   const ALLOWED_RADII = [25, 50, 100, 150, 250, 500, 1000];
   const NT_AREA_VALUE = 'nt';
-  const NT_STOP_LOOKUP_RADIUS = 50;
-  const NT_DETAIL_MIN_ZOOM = 13;
+  const NT_STOP_LOOKUP_RADIUS = 100;
+  const NT_DETAIL_MIN_ZOOM = 12;
   const NT_BOUNDS = [[56.55, 8.15], [57.76, 11.20]];
+  const NT_STOPS_STATIC_URL = './nt-stops.json';
   const OVERPASS_ENDPOINTS = [
+    'https://overpass.private.coffee/api/interpreter',
     'https://overpass-api.de/api/interpreter',
-    'https://overpass.kumi.systems/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   ];
   const ALLOWED_DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
   const REJSEPLAN_GATE_URL = 'https://www.rejseplan.dk/gate';
@@ -118,10 +120,14 @@
     instance: null,
     tileLayer: null,
     overlayGroup: null,
+    canvasRenderer: null,
     stopMarkers: new Map(),
     lastFitKey: '',
     ntOsmStops: new Map(),
+    ntStaticStatus: 'idle', // 'idle' | 'loading' | 'loaded' | 'unavailable'
+    ntStaticPromise: null,
     ntSelectedStop: null,
+    ntLastStopClickMs: 0,
     ntFetchedKeys: new Set(),
     ntFetchTimer: null,
     ntFetchAbort: null,
@@ -848,6 +854,7 @@
       state.stops = (result.stops || []).filter((s) => s.dist <= getEffectiveRadius());
       state.departures = result.departures || [];
       state.lastFetchedAt = new Date();
+      state.isLoading = false;
       dom.lastUpdated.textContent = `Opdateret kl. ${formatClock(state.lastFetchedAt)}`;
 
       renderBoard();
@@ -865,6 +872,7 @@
       }
       state.stops = [];
       state.departures = [];
+      state.isLoading = false;
       renderBoard();
       renderStops();
     } finally {
@@ -1274,17 +1282,21 @@
     }).setView([startLat, startLon], startZoom);
 
     mapState.instance = map;
+    mapState.canvasRenderer = window.L.canvas({ padding: 0.5, tolerance: 12 });
     mapState.overlayGroup = window.L.featureGroup().addTo(map);
     updateMapTiles();
 
     // Tap/click on the map:
-    // - In NT overview zoom (< 13), zoom in toward where the user tapped so local stops load
+    // - In NT overview zoom (< NT_DETAIL_MIN_ZOOM), zoom in toward where the user tapped so local stops load
     // - Otherwise move the search point to the tapped coordinates
     map.on('click', (e) => {
+      if (Date.now() - mapState.ntLastStopClickMs < 150) {
+        return;
+      }
       const lat = e.latlng.lat;
       const lon = e.latlng.lng;
       if (isNtAreaMode() && map.getZoom() < NT_DETAIL_MIN_ZOOM) {
-        map.setView([lat, lon], 14, { animate: true });
+        map.setView([lat, lon], 13, { animate: true });
         return;
       }
       mapState.ntSelectedStop = isNtAreaMode()
@@ -1299,7 +1311,7 @@
       });
     });
 
-    // When panning/zooming in "Hele NT-området" mode, load OpenStreetMap bus stops for the visible viewport
+    // When panning/zooming in "Hele NT-området" mode, render bus stops for the visible viewport
     map.on('moveend', () => {
       if (state.activeTab === 'map' && isNtAreaMode()) {
         renderNtAreaMap({ fit: false });
@@ -1367,7 +1379,61 @@
     return `${header}${routesHtml}${bodyHtml}${actionHtml}`;
   }
 
+  function loadStaticNtStops() {
+    if (mapState.ntStaticStatus === 'loaded') {
+      return Promise.resolve(true);
+    }
+    if (mapState.ntStaticStatus === 'unavailable') {
+      return Promise.resolve(false);
+    }
+    if (mapState.ntStaticPromise) {
+      return mapState.ntStaticPromise;
+    }
+
+    mapState.ntStaticStatus = 'loading';
+    mapState.ntStaticPromise = fetch(NT_STOPS_STATIC_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        const list = data && Array.isArray(data.stops) ? data.stops : [];
+        if (list.length === 0) {
+          throw new Error('Tom stoppestedsliste');
+        }
+        for (const row of list) {
+          if (!Array.isArray(row) || row.length < 4) continue;
+          const id = String(row[0]);
+          const lat = Number(row[1]);
+          const lon = Number(row[2]);
+          const name = String(row[3] || 'Busstoppested');
+          const routes = row[4] ? String(row[4]) : '';
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+          mapState.ntOsmStops.set(id, { id, name, lat, lon, routes });
+        }
+        mapState.ntStaticStatus = 'loaded';
+        if (state.activeTab === 'map' && isNtAreaMode()) {
+          renderNtAreaMap({ fit: false, skipFetch: true });
+        }
+        return true;
+      })
+      .catch(() => {
+        mapState.ntStaticStatus = 'unavailable';
+        if (state.activeTab === 'map' && isNtAreaMode()) {
+          renderNtAreaMap({ fit: false, skipFetch: false });
+        }
+        return false;
+      })
+      .finally(() => {
+        mapState.ntStaticPromise = null;
+      });
+
+    return mapState.ntStaticPromise;
+  }
+
   async function fetchOverpassStopsForBounds(bounds) {
+    if (mapState.ntStaticStatus === 'loaded') return;
+
     // Clamp query inside Region Nordjylland / NT area bounds
     const s = Math.max(NT_BOUNDS[0][0], bounds.getSouth() - 0.002);
     const w = Math.max(NT_BOUNDS[0][1], bounds.getWest() - 0.003);
@@ -1386,15 +1452,13 @@
     mapState.ntIsFetching = true;
     setNtMapStatus('Henter busstoppesteder i området fra OpenStreetMap…');
 
-    const query = `[out:json][timeout:12];(node["highway"="bus_stop"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)});node["public_transport"="platform"]["bus"="yes"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}););out body;`;
+    const query = `[out:json][timeout:20];(node["highway"="bus_stop"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)});node["public_transport"="platform"]["bus"="yes"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}););out body;`;
 
     let data = null;
     for (const endpoint of OVERPASS_ENDPOINTS) {
       try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-          body: `data=${encodeURIComponent(query)}`,
+        const res = await fetch(`${endpoint}?data=${encodeURIComponent(query)}`, {
+          method: 'GET',
           signal: controller.signal,
         });
         if (!res.ok) continue;
@@ -1407,7 +1471,7 @@
 
     mapState.ntIsFetching = false;
     if (!data || !Array.isArray(data.elements)) {
-      setNtMapStatus('Kunne ikke hente OSM-stoppesteder lige nu — tryk på kortet for at søge direkte');
+      setNtMapStatus('Kunne ikke hente stoppesteder lige nu — tryk på kortet for at søge direkte');
       return;
     }
 
@@ -1433,6 +1497,7 @@
   }
 
   function scheduleNtStopsFetch(bounds) {
+    if (mapState.ntStaticStatus === 'loaded') return;
     if (mapState.ntFetchTimer) {
       clearTimeout(mapState.ntFetchTimer);
     }
@@ -1445,6 +1510,11 @@
     const L = window.L;
     const map = mapState.instance;
     if (!L || !map) return;
+
+    // Preload static NT stops list once (same-origin, instant, zero CORS/Overpass failure)
+    if (mapState.ntStaticStatus === 'idle') {
+      loadStaticNtStops();
+    }
 
     if (fit || !mapState.ntHasFittedOverview) {
       mapState.ntHasFittedOverview = true;
@@ -1519,8 +1589,9 @@
 
         marker.on('click', (ev) => {
           L.DomEvent.stopPropagation(ev);
+          mapState.ntLastStopClickMs = Date.now();
           mapState.ntSelectedStop = { id: hub.id, name: hub.name, lat: hub.lat, lon: hub.lon, routes: '' };
-          map.setView([hub.lat, hub.lon], 15, { animate: true });
+          map.setView([hub.lat, hub.lon], 14, { animate: true });
           state.demoAnchorMs = Date.now();
           setPosition({
             lat: hub.lat,
@@ -1533,7 +1604,7 @@
       return;
     }
 
-    // Detail zoom (>= 13): show all cached OSM bus stops in current viewport + fetch new ones
+    // Detail zoom (>= 12): show all NT bus stops in current viewport
     const visibleStops = [];
     for (const stop of mapState.ntOsmStops.values()) {
       if (bounds.contains([stop.lat, stop.lon])) {
@@ -1541,7 +1612,7 @@
       }
     }
 
-    // Also include selected stop if it's a hub or tapped point not yet in OSM map
+    // Also include selected stop if it's a hub or tapped point not in the stop map
     if (
       mapState.ntSelectedStop &&
       !mapState.ntOsmStops.has(mapState.ntSelectedStop.id) &&
@@ -1551,17 +1622,12 @@
     }
 
     const filteredDeps = getFilteredSortedDepartures();
+    const normalRadius = zoom >= 15 ? 7.5 : zoom >= 13 ? 6 : 5;
+    const stopFill = isDark ? '#f5b700' : '#f59e0b';
+    const selectedFill = isDark ? '#38bdf8' : '#0b6bcb';
+
     for (const stop of visibleStops) {
       const isSelected = Boolean(mapState.ntSelectedStop && mapState.ntSelectedStop.id === stop.id);
-      const pinSize = isSelected ? 22 : 14;
-      const stopIcon = L.divIcon({
-        className: '',
-        html: `<div class="map-osm-stop-pin${isSelected ? ' is-selected' : ''}"></div>`,
-        iconSize: [pinSize, pinSize],
-        iconAnchor: [pinSize / 2, pinSize / 2],
-        popupAnchor: [0, -(pinSize / 2) - 4],
-      });
-
       const popupHtml = isSelected
         ? buildStopPopupHtml(stop, filteredDeps, {
             showOpenBoardBtn: true,
@@ -1574,9 +1640,13 @@
             routesText: stop.routes || '',
           });
 
-      const marker = L.marker([stop.lat, stop.lon], {
-        icon: stopIcon,
-        zIndexOffset: isSelected ? 600 : 100,
+      const marker = L.circleMarker([stop.lat, stop.lon], {
+        renderer: mapState.canvasRenderer,
+        radius: isSelected ? 9.5 : normalRadius,
+        color: '#ffffff',
+        weight: isSelected ? 3 : 2,
+        fillColor: isSelected ? selectedFill : stopFill,
+        fillOpacity: isSelected ? 1 : 0.94,
       })
         .bindTooltip(
           stop.routes ? `${escapeHtml(stop.name)} (${escapeHtml(stop.routes)})` : escapeHtml(stop.name),
@@ -1585,8 +1655,13 @@
         .bindPopup(popupHtml, { maxWidth: 300 })
         .addTo(mapState.overlayGroup);
 
+      if (isSelected) {
+        marker.bringToFront();
+      }
+
       marker.on('click', (ev) => {
         L.DomEvent.stopPropagation(ev);
+        mapState.ntLastStopClickMs = Date.now();
         mapState.ntSelectedStop = stop;
         marker.setPopupContent(
           buildStopPopupHtml(stop, [], {
@@ -1613,11 +1688,13 @@
       dom.mapHint.textContent = `Hele NT-området · ${visibleStops.length} ${stopWord} i udsnit`;
     }
 
-    if (!mapState.ntIsFetching) {
+    if (mapState.ntStaticStatus === 'loading') {
+      setNtMapStatus('Henter alle busstoppesteder i NT-området…');
+    } else if (!mapState.ntIsFetching) {
       setNtMapStatus(
         visibleStops.length > 0
           ? `${visibleStops.length} busstoppesteder i kortudsnittet — tryk på et stop for afgange`
-          : 'Ingen OSM-stoppesteder i dette udsnit — panorér eller zoom ud'
+          : 'Ingen busstoppesteder i dette udsnit — panorér eller zoom ud'
       );
     }
 
@@ -1625,7 +1702,7 @@
       mapState.stopMarkers.get(openId).openPopup();
     }
 
-    if (!skipFetch) {
+    if (!skipFetch && mapState.ntStaticStatus === 'unavailable') {
       scheduleNtStopsFetch(bounds);
     }
   }
