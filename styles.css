@@ -1342,6 +1342,10 @@ input:focus {
   z-index: 1;
 }
 
+[data-theme="dark"] .stops-map:not(.is-satellite) .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%);
+}
+
 .map-footer {
   display: flex;
   flex-wrap: wrap;
