@@ -1150,21 +1150,42 @@
       .replace(/'/g, '&#39;');
   }
 
-  function updateMapTiles(theme) {
+  function updateMapTiles() {
     if (!mapState.instance || typeof window.L === 'undefined') return;
-    if (mapState.tileLayer) {
-      mapState.instance.removeLayer(mapState.tileLayer);
-    }
-    const isDark = theme === 'dark';
-    const tileUrl = isDark
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+    if (mapState.tileLayer) return;
 
-    mapState.tileLayer = window.L.tileLayer(tileUrl, {
-      attribution: '&copy; OpenStreetMap-bidragydere &copy; CARTO',
-      subdomains: 'abcd',
-      maxZoom: 20,
-    }).addTo(mapState.instance);
+    const L = window.L;
+    const osmStreet = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>',
+      maxZoom: 19,
+    });
+    const esriStreet = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 19,
+    });
+    const esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 19,
+    });
+
+    osmStreet.addTo(mapState.instance);
+    mapState.tileLayer = osmStreet;
+
+    L.control.layers(
+      {
+        'Gadekort': osmStreet,
+        'Esri Kort': esriStreet,
+        'Satellit': esriSat,
+      },
+      null,
+      { position: 'topright', collapsed: true }
+    ).addTo(mapState.instance);
+
+    mapState.instance.on('baselayerchange', (ev) => {
+      if (dom.stopsMap) {
+        dom.stopsMap.classList.toggle('is-satellite', ev.name === 'Satellit');
+      }
+    });
   }
 
   function ensureMapInitialized() {
@@ -1184,7 +1205,7 @@
 
     mapState.instance = map;
     mapState.overlayGroup = window.L.featureGroup().addTo(map);
-    updateMapTiles(document.documentElement.getAttribute('data-theme') || 'light');
+    updateMapTiles();
 
     // Tap/click on the map moves the search point (manual GPS)
     map.on('click', (e) => {
