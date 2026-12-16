@@ -5,6 +5,14 @@
   const DEFAULT_MINUTES_AHEAD = 20;
   const MAX_STOPS_FOR_BOARDS = 20;
   const ALLOWED_RADII = [25, 50, 100, 150, 250, 500, 1000];
+  const NT_AREA_VALUE = 'nt';
+  const NT_STOP_LOOKUP_RADIUS = 50;
+  const NT_DETAIL_MIN_ZOOM = 13;
+  const NT_BOUNDS = [[56.55, 8.15], [57.76, 11.20]];
+  const OVERPASS_ENDPOINTS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+  ];
   const ALLOWED_DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
   const REJSEPLAN_GATE_URL = 'https://www.rejseplan.dk/gate';
   // HAFAS product bitmask: 32 (Bus / Bybus) + 64 (X-bus / Ekspresbus / S-bus) + 128 (Natbus)
@@ -12,6 +20,28 @@
   const BUS_PRODUCT_CLASSES = new Set([32, 64, 128]);
   const TICK_INTERVAL_MS = 10_000;
   const AUTO_REFRESH_MS = 60_000;
+
+  // Major NT (Nordjyllands Trafikselskab) hubs shown on overview zoom in "Hele NT-området" mode
+  const NT_HUBS = [
+    { id: 'nt-aalborg', name: 'Aalborg Busterminal', lat: 57.0422, lon: 9.9182 },
+    { id: 'nt-hjorring', name: 'Hjørring St.', lat: 57.4573, lon: 9.9854 },
+    { id: 'nt-frederikshavn', name: 'Frederikshavn St.', lat: 57.4419, lon: 10.5382 },
+    { id: 'nt-bronderslev', name: 'Brønderslev St.', lat: 57.2699, lon: 9.9462 },
+    { id: 'nt-aars', name: 'Aars Busterminal', lat: 56.8035, lon: 9.5159 },
+    { id: 'nt-hobro', name: 'Hobro Busterminal', lat: 56.6391, lon: 9.7931 },
+    { id: 'nt-stovring', name: 'Støvring St.', lat: 56.8878, lon: 9.8359 },
+    { id: 'nt-hadsund', name: 'Hadsund Busterminal', lat: 56.7155, lon: 10.1147 },
+    { id: 'nt-logstor', name: 'Løgstør Busterminal', lat: 56.9665, lon: 9.2564 },
+    { id: 'nt-farso', name: 'Farsø Busterminal', lat: 56.7745, lon: 9.3389 },
+    { id: 'nt-nibe', name: 'Nibe Busterminal', lat: 56.9817, lon: 9.6391 },
+    { id: 'nt-skagen', name: 'Skagen St.', lat: 57.7235, lon: 10.5914 },
+    { id: 'nt-saeby', name: 'Sæby Busterminal', lat: 57.3316, lon: 10.5205 },
+    { id: 'nt-fjerritslev', name: 'Fjerritslev Busterminal', lat: 57.0875, lon: 9.2665 },
+    { id: 'nt-thisted', name: 'Thisted St.', lat: 56.9565, lon: 8.6987 },
+    { id: 'nt-nykobing', name: 'Nykøbing Mors', lat: 56.7945, lon: 8.8579 },
+    { id: 'nt-brovst', name: 'Brovst Busterminal', lat: 57.0956, lon: 9.5177 },
+    { id: 'nt-dronninglund', name: 'Dronninglund', lat: 57.1558, lon: 10.2943 },
+  ];
 
   const STORAGE_KEYS = {
     theme: 'afgange_theme',
@@ -25,6 +55,13 @@
   function readSavedNumber(key, allowed, fallback) {
     const val = Number(localStorage.getItem(key));
     return allowed.includes(val) ? val : fallback;
+  }
+
+  function readSavedRadius() {
+    const raw = localStorage.getItem(STORAGE_KEYS.radius);
+    if (raw === NT_AREA_VALUE) return NT_AREA_VALUE;
+    const val = Number(raw);
+    return ALLOWED_RADII.includes(val) ? val : DEFAULT_RADIUS_METERS;
   }
 
   function readSavedSort() {
@@ -61,7 +98,7 @@
   const state = {
     source: localStorage.getItem(STORAGE_KEYS.source) || 'live',
     apiKey: localStorage.getItem(STORAGE_KEYS.apiKey) || '',
-    radius: readSavedNumber(STORAGE_KEYS.radius, ALLOWED_RADII, DEFAULT_RADIUS_METERS),
+    radius: readSavedRadius(),
     duration: readSavedNumber(STORAGE_KEYS.duration, ALLOWED_DURATIONS, DEFAULT_MINUTES_AHEAD),
     sort: readSavedSort(),
     activeTab: 'departures',
@@ -83,6 +120,13 @@
     overlayGroup: null,
     stopMarkers: new Map(),
     lastFitKey: '',
+    ntOsmStops: new Map(),
+    ntSelectedStop: null,
+    ntFetchedKeys: new Set(),
+    ntFetchTimer: null,
+    ntFetchAbort: null,
+    ntIsFetching: false,
+    ntHasFittedOverview: false,
   };
 
   // DOM References
@@ -124,6 +168,8 @@
     panelMap: document.getElementById('panel-map'),
     stopsMap: document.getElementById('stops-map'),
     mapHint: document.getElementById('map-hint'),
+    mapTip: document.getElementById('map-tip'),
+    mapNtStatus: document.getElementById('map-nt-status'),
     btnMapRecenter: document.getElementById('btn-map-recenter'),
     departureCount: document.getElementById('departure-count'),
     departuresList: document.getElementById('departures-list'),
@@ -832,9 +878,16 @@
   // Filtering, Sorting & Rendering
   // =========================================================================
 
+  function isNtAreaMode() {
+    return state.radius === NT_AREA_VALUE && !state.activePresetId;
+  }
+
   function getEffectiveRadius() {
     if (state.activePresetId && PRESET_AREAS[state.activePresetId]) {
       return PRESET_AREAS[state.activePresetId].radius;
+    }
+    if (state.radius === NT_AREA_VALUE) {
+      return NT_STOP_LOOKUP_RADIUS;
     }
     return state.radius;
   }
@@ -842,7 +895,8 @@
   function updateConstraintsUI() {
     const activeRadius = getEffectiveRadius();
     const isPresetRadius = Boolean(state.activePresetId && PRESET_AREAS[state.activePresetId]);
-    dom.selectRadius.value = String(activeRadius);
+    const isNt = isNtAreaMode();
+    dom.selectRadius.value = isPresetRadius ? String(activeRadius) : String(state.radius);
     const radiusTag = dom.selectRadius.closest('.constraint-tag');
     if (radiusTag) {
       radiusTag.classList.toggle('is-overridden', isPresetRadius);
@@ -852,10 +906,15 @@
     }
     dom.selectDuration.value = String(state.duration);
     dom.selectSort.value = state.sort;
-    dom.boardHint.textContent = `Inden for ${activeRadius} m · 0–${state.duration} min`;
-    dom.stopsHeading.textContent = `Stoppesteder inden for ${activeRadius} m`;
-    dom.footerSummary.textContent =
-      `Viser kun busafgange fra stoppesteder ≤ ${activeRadius} m væk og maks ${state.duration} min frem. Nedtælling opdateres automatisk hvert 10. sekund.`;
+    dom.boardHint.textContent = isNt
+      ? `Hele NT-området (valgt stop ≤ ${activeRadius} m) · 0–${state.duration} min`
+      : `Inden for ${activeRadius} m · 0–${state.duration} min`;
+    dom.stopsHeading.textContent = isNt
+      ? `Valgt stop i NT-området (≤ ${activeRadius} m)`
+      : `Stoppesteder inden for ${activeRadius} m`;
+    dom.footerSummary.textContent = isNt
+      ? `Hele NT-området aktivt på Kort-fanen. Tryk på et stoppested på kortet for afgange maks ${state.duration} min frem.`
+      : `Viser kun busafgange fra stoppesteder ≤ ${activeRadius} m væk og maks ${state.duration} min frem. Nedtælling opdateres automatisk hvert 10. sekund.`;
   }
 
   function parsePlatformSortKey(label) {
@@ -1101,7 +1160,7 @@
       li.textContent = state.coords ? `Ingen stoppesteder inden for ${getEffectiveRadius()} m` : 'Ingen GPS-position valgt endnu';
       dom.stopsList.append(li);
       if (state.activeTab === 'map') {
-        renderMap({ fit: true });
+        renderMap({ fit: !isNtAreaMode() });
       }
       return;
     }
@@ -1133,7 +1192,7 @@
     dom.stopsList.append(fragment);
 
     if (state.activeTab === 'map') {
-      renderMap({ fit: true });
+      renderMap({ fit: !isNtAreaMode() });
     }
   }
 
@@ -1188,15 +1247,26 @@
     });
   }
 
+  function setNtMapStatus(text) {
+    if (!dom.mapNtStatus) return;
+    if (!text) {
+      dom.mapNtStatus.hidden = true;
+      dom.mapNtStatus.textContent = '';
+      return;
+    }
+    dom.mapNtStatus.hidden = false;
+    dom.mapNtStatus.textContent = text;
+  }
+
   function ensureMapInitialized() {
     if (mapState.instance) return true;
     if (!dom.stopsMap || typeof window.L === 'undefined') {
       return false;
     }
 
-    const startLat = state.coords ? state.coords.lat : 56.2639;
-    const startLon = state.coords ? state.coords.lon : 9.5018;
-    const startZoom = state.coords ? 17 : 7;
+    const startLat = state.coords ? state.coords.lat : 57.0422;
+    const startLon = state.coords ? state.coords.lon : 9.9182;
+    const startZoom = isNtAreaMode() ? 9 : state.coords ? 17 : 8;
 
     const map = window.L.map(dom.stopsMap, {
       zoomControl: true,
@@ -1207,10 +1277,19 @@
     mapState.overlayGroup = window.L.featureGroup().addTo(map);
     updateMapTiles();
 
-    // Tap/click on the map moves the search point (manual GPS)
+    // Tap/click on the map:
+    // - In NT overview zoom (< 13), zoom in toward where the user tapped so local stops load
+    // - Otherwise move the search point to the tapped coordinates
     map.on('click', (e) => {
       const lat = e.latlng.lat;
       const lon = e.latlng.lng;
+      if (isNtAreaMode() && map.getZoom() < NT_DETAIL_MIN_ZOOM) {
+        map.setView([lat, lon], 14, { animate: true });
+        return;
+      }
+      mapState.ntSelectedStop = isNtAreaMode()
+        ? { id: `pt-${lat.toFixed(5)}-${lon.toFixed(5)}`, name: 'Valgt punkt på kort', lat, lon, routes: '' }
+        : null;
       state.demoAnchorMs = Date.now();
       setPosition({
         lat,
@@ -1218,6 +1297,13 @@
         label: 'Valgt punkt på kort',
         isGps: false,
       });
+    });
+
+    // When panning/zooming in "Hele NT-området" mode, load OpenStreetMap bus stops for the visible viewport
+    map.on('moveend', () => {
+      if (state.activeTab === 'map' && isNtAreaMode()) {
+        renderNtAreaMap({ fit: false });
+      }
     });
 
     return true;
@@ -1231,49 +1317,368 @@
     });
   }
 
-  function buildStopPopupHtml(stop, stopDeps) {
+  function buildStopPopupHtml(stop, stopDeps, { showOpenBoardBtn = false, isLoading = false, routesText = '' } = {}) {
+    const distHtml = Number.isFinite(stop.dist)
+      ? `<span class="map-popup-dist">${escapeHtml(stop.dist)} m</span>`
+      : '';
     const header = `
       <div class="map-popup-header">
         <span class="map-popup-title">${escapeHtml(stop.name)}</span>
-        <span class="map-popup-dist">${escapeHtml(stop.dist)} m</span>
+        ${distHtml}
       </div>
     `;
+    const routesHtml = routesText
+      ? `<p class="map-popup-routes">Linjer (OSM): ${escapeHtml(routesText)}</p>`
+      : '';
 
-    if (stopDeps.length === 0) {
-      return `${header}<p class="map-popup-empty">Ingen busafgange inden for de næste ${escapeHtml(state.duration)} min.</p>`;
+    let bodyHtml;
+    if (isLoading) {
+      bodyHtml = '<p class="map-popup-empty">Henter kommende busafgange…</p>';
+    } else if (stopDeps.length === 0) {
+      bodyHtml = `<p class="map-popup-empty">Ingen busafgange inden for de næste ${escapeHtml(state.duration)} min.</p>`;
+    } else {
+      const rows = stopDeps
+        .slice(0, 5)
+        .map((dep) => {
+          const mins = Math.max(0, dep.minutesUntil);
+          const badgeCls = getBusBadgeClass(dep.line, dep.category);
+          const delayTxt = dep.cancelled
+            ? ' (Aflyst)'
+            : dep.delayMin > 0
+              ? ` (+${dep.delayMin})`
+              : '';
+          const minsTxt = mins === 0 ? 'Nu' : `${mins} min`;
+          return `
+            <li class="map-popup-item">
+              <span class="map-popup-badge ${escapeHtml(badgeCls)}">${escapeHtml(dep.line)}</span>
+              <span class="map-popup-dir">mod ${escapeHtml(dep.direction)}</span>
+              <span class="map-popup-mins">${escapeHtml(minsTxt)}${escapeHtml(delayTxt)}</span>
+            </li>
+          `;
+        })
+        .join('');
+      bodyHtml = `<ul class="map-popup-list">${rows}</ul>`;
     }
 
-    const rows = stopDeps
-      .slice(0, 5)
-      .map((dep) => {
-        const mins = Math.max(0, dep.minutesUntil);
-        const badgeCls = getBusBadgeClass(dep.line, dep.category);
-        const delayTxt = dep.cancelled
-          ? ' (Aflyst)'
-          : dep.delayMin > 0
-            ? ` (+${dep.delayMin})`
-            : '';
-        const minsTxt = mins === 0 ? 'Nu' : `${mins} min`;
-        return `
-          <li class="map-popup-item">
-            <span class="map-popup-badge ${escapeHtml(badgeCls)}">${escapeHtml(dep.line)}</span>
-            <span class="map-popup-dir">mod ${escapeHtml(dep.direction)}</span>
-            <span class="map-popup-mins">${escapeHtml(minsTxt)}${escapeHtml(delayTxt)}</span>
-          </li>
-        `;
-      })
-      .join('');
+    const actionHtml = showOpenBoardBtn
+      ? '<button type="button" class="map-popup-action" data-open-departures="true">Vis i Afgange</button>'
+      : '';
 
-    return `${header}<ul class="map-popup-list">${rows}</ul>`;
+    return `${header}${routesHtml}${bodyHtml}${actionHtml}`;
+  }
+
+  async function fetchOverpassStopsForBounds(bounds) {
+    // Clamp query inside Region Nordjylland / NT area bounds
+    const s = Math.max(NT_BOUNDS[0][0], bounds.getSouth() - 0.002);
+    const w = Math.max(NT_BOUNDS[0][1], bounds.getWest() - 0.003);
+    const n = Math.min(NT_BOUNDS[1][0], bounds.getNorth() + 0.002);
+    const e = Math.min(NT_BOUNDS[1][1], bounds.getEast() + 0.003);
+    if (s >= n || w >= e) return;
+
+    const bboxKey = `${s.toFixed(2)},${w.toFixed(2)},${n.toFixed(2)},${e.toFixed(2)}`;
+    if (mapState.ntFetchedKeys.has(bboxKey)) return;
+
+    if (mapState.ntFetchAbort) {
+      mapState.ntFetchAbort.abort();
+    }
+    const controller = new AbortController();
+    mapState.ntFetchAbort = controller;
+    mapState.ntIsFetching = true;
+    setNtMapStatus('Henter busstoppesteder i området fra OpenStreetMap…');
+
+    const query = `[out:json][timeout:12];(node["highway"="bus_stop"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)});node["public_transport"="platform"]["bus"="yes"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}););out body;`;
+
+    let data = null;
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+          body: `data=${encodeURIComponent(query)}`,
+          signal: controller.signal,
+        });
+        if (!res.ok) continue;
+        data = await res.json();
+        break;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    mapState.ntIsFetching = false;
+    if (!data || !Array.isArray(data.elements)) {
+      setNtMapStatus('Kunne ikke hente OSM-stoppesteder lige nu — tryk på kortet for at søge direkte');
+      return;
+    }
+
+    mapState.ntFetchedKeys.add(bboxKey);
+    for (const el of data.elements) {
+      if (!el || !Number.isFinite(el.lat) || !Number.isFinite(el.lon)) continue;
+      const tags = el.tags || {};
+      const name = tags.name || tags.description || 'Busstoppested';
+      const routes = tags.route_ref || tags.bus_lines || '';
+      const id = `osm-${el.id}`;
+      mapState.ntOsmStops.set(id, {
+        id,
+        name,
+        lat: el.lat,
+        lon: el.lon,
+        routes,
+      });
+    }
+
+    if (state.activeTab === 'map' && isNtAreaMode()) {
+      renderNtAreaMap({ fit: false, skipFetch: true });
+    }
+  }
+
+  function scheduleNtStopsFetch(bounds) {
+    if (mapState.ntFetchTimer) {
+      clearTimeout(mapState.ntFetchTimer);
+    }
+    mapState.ntFetchTimer = setTimeout(() => {
+      fetchOverpassStopsForBounds(bounds);
+    }, 350);
+  }
+
+  function renderNtAreaMap({ fit = false, skipFetch = false } = {}) {
+    const L = window.L;
+    const map = mapState.instance;
+    if (!L || !map) return;
+
+    if (fit || !mapState.ntHasFittedOverview) {
+      mapState.ntHasFittedOverview = true;
+      map.fitBounds(NT_BOUNDS, { padding: [18, 18] });
+    }
+
+    const zoom = map.getZoom();
+    const bounds = map.getBounds();
+
+    // Preserve currently open popup if any
+    let openId = mapState.ntSelectedStop ? mapState.ntSelectedStop.id : null;
+    if (!openId) {
+      for (const [stopId, m] of mapState.stopMarkers.entries()) {
+        if (m.isPopupOpen()) {
+          openId = stopId;
+          break;
+        }
+      }
+    }
+
+    mapState.overlayGroup.clearLayers();
+    mapState.stopMarkers.clear();
+
+    // Subtle NT coverage rectangle
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const outlineColor = isDark ? '#f5b700' : '#0b6bcb';
+    L.rectangle(NT_BOUNDS, {
+      color: outlineColor,
+      weight: 1.5,
+      dashArray: '8 8',
+      fill: false,
+      opacity: 0.45,
+      interactive: false,
+    }).addTo(mapState.overlayGroup);
+
+    // Show user GPS dot if available
+    if (state.coords && Number.isFinite(state.coords.lat) && Number.isFinite(state.coords.lon)) {
+      const userIcon = L.divIcon({
+        className: '',
+        html: '<div class="map-user-pin"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      });
+      L.marker([state.coords.lat, state.coords.lon], { icon: userIcon, zIndexOffset: 450 })
+        .bindTooltip(escapeHtml(state.coords.label || 'Valgt position'), { direction: 'top', offset: [0, -10] })
+        .addTo(mapState.overlayGroup);
+    }
+
+    if (dom.mapTip) {
+      dom.mapTip.textContent =
+        zoom < NT_DETAIL_MIN_ZOOM
+          ? 'Tryk på en by eller zoom ind for at vise alle busstoppesteder i området'
+          : 'Tryk på et stoppested for at hente afgange · Panorér frit i hele Nordjylland';
+    }
+
+    if (zoom < NT_DETAIL_MIN_ZOOM) {
+      // Overview mode: show clickable NT hubs / towns
+      setNtMapStatus('Hele NT-området · Zoom ind eller tryk på en by for alle stoppesteder');
+      if (dom.mapHint) {
+        dom.mapHint.textContent = `Hele NT-området · ${NT_HUBS.length} knudepunkter`;
+      }
+
+      for (const hub of NT_HUBS) {
+        const hubIcon = L.divIcon({
+          className: '',
+          html: `<div class="map-hub-pin">${escapeHtml(hub.name)}</div>`,
+          iconSize: null,
+          iconAnchor: [40, 14],
+        });
+        const marker = L.marker([hub.lat, hub.lon], { icon: hubIcon })
+          .addTo(mapState.overlayGroup);
+
+        marker.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          mapState.ntSelectedStop = { id: hub.id, name: hub.name, lat: hub.lat, lon: hub.lon, routes: '' };
+          map.setView([hub.lat, hub.lon], 15, { animate: true });
+          state.demoAnchorMs = Date.now();
+          setPosition({
+            lat: hub.lat,
+            lon: hub.lon,
+            label: hub.name,
+            isGps: false,
+          });
+        });
+      }
+      return;
+    }
+
+    // Detail zoom (>= 13): show all cached OSM bus stops in current viewport + fetch new ones
+    const visibleStops = [];
+    for (const stop of mapState.ntOsmStops.values()) {
+      if (bounds.contains([stop.lat, stop.lon])) {
+        visibleStops.push(stop);
+      }
+    }
+
+    // Also include selected stop if it's a hub or tapped point not yet in OSM map
+    if (
+      mapState.ntSelectedStop &&
+      !mapState.ntOsmStops.has(mapState.ntSelectedStop.id) &&
+      bounds.contains([mapState.ntSelectedStop.lat, mapState.ntSelectedStop.lon])
+    ) {
+      visibleStops.push(mapState.ntSelectedStop);
+    }
+
+    const filteredDeps = getFilteredSortedDepartures();
+    for (const stop of visibleStops) {
+      const isSelected = Boolean(mapState.ntSelectedStop && mapState.ntSelectedStop.id === stop.id);
+      const pinSize = isSelected ? 22 : 14;
+      const stopIcon = L.divIcon({
+        className: '',
+        html: `<div class="map-osm-stop-pin${isSelected ? ' is-selected' : ''}"></div>`,
+        iconSize: [pinSize, pinSize],
+        iconAnchor: [pinSize / 2, pinSize / 2],
+        popupAnchor: [0, -(pinSize / 2) - 4],
+      });
+
+      const popupHtml = isSelected
+        ? buildStopPopupHtml(stop, filteredDeps, {
+            showOpenBoardBtn: true,
+            isLoading: state.isLoading,
+            routesText: stop.routes || '',
+          })
+        : buildStopPopupHtml(stop, [], {
+            showOpenBoardBtn: false,
+            isLoading: true,
+            routesText: stop.routes || '',
+          });
+
+      const marker = L.marker([stop.lat, stop.lon], {
+        icon: stopIcon,
+        zIndexOffset: isSelected ? 600 : 100,
+      })
+        .bindTooltip(
+          stop.routes ? `${escapeHtml(stop.name)} (${escapeHtml(stop.routes)})` : escapeHtml(stop.name),
+          { direction: 'top', offset: [0, -8] }
+        )
+        .bindPopup(popupHtml, { maxWidth: 300 })
+        .addTo(mapState.overlayGroup);
+
+      marker.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        mapState.ntSelectedStop = stop;
+        marker.setPopupContent(
+          buildStopPopupHtml(stop, [], {
+            showOpenBoardBtn: true,
+            isLoading: true,
+            routesText: stop.routes || '',
+          })
+        );
+        marker.openPopup();
+        state.demoAnchorMs = Date.now();
+        setPosition({
+          lat: stop.lat,
+          lon: stop.lon,
+          label: stop.name,
+          isGps: false,
+        });
+      });
+
+      mapState.stopMarkers.set(stop.id, marker);
+    }
+
+    if (dom.mapHint) {
+      const stopWord = visibleStops.length === 1 ? 'stoppested' : 'stoppesteder';
+      dom.mapHint.textContent = `Hele NT-området · ${visibleStops.length} ${stopWord} i udsnit`;
+    }
+
+    if (!mapState.ntIsFetching) {
+      setNtMapStatus(
+        visibleStops.length > 0
+          ? `${visibleStops.length} busstoppesteder i kortudsnittet — tryk på et stop for afgange`
+          : 'Ingen OSM-stoppesteder i dette udsnit — panorér eller zoom ud'
+      );
+    }
+
+    if (openId && mapState.stopMarkers.has(openId)) {
+      mapState.stopMarkers.get(openId).openPopup();
+    }
+
+    if (!skipFetch) {
+      scheduleNtStopsFetch(bounds);
+    }
   }
 
   function renderFallbackMap(openStopId = null) {
     if (!dom.stopsMap) return;
+    const isNt = isNtAreaMode();
     const activeRadius = getEffectiveRadius();
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const ringColor = isDark ? '#f5b700' : '#0b6bcb';
 
     dom.stopsMap.innerHTML = '';
+
+    if (isNt) {
+      setNtMapStatus('');
+      if (dom.mapHint) {
+        dom.mapHint.textContent = `Hele NT-området · ${NT_HUBS.length} knudepunkter`;
+      }
+      const wrap = document.createElement('div');
+      wrap.className = 'fallback-nt-wrap';
+
+      const title = document.createElement('p');
+      title.className = 'fallback-nt-title';
+      title.textContent = 'Hele NT-området — vælg en by eller terminal for at se afgange:';
+
+      const grid = document.createElement('div');
+      grid.className = 'fallback-nt-grid';
+
+      for (const hub of NT_HUBS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'fallback-nt-btn';
+        btn.textContent = hub.name;
+        btn.addEventListener('click', () => {
+          mapState.ntSelectedStop = hub;
+          state.demoAnchorMs = Date.now();
+          setPosition({
+            lat: hub.lat,
+            lon: hub.lon,
+            label: hub.name,
+            isGps: false,
+          });
+          switchTab('departures');
+        });
+        grid.append(btn);
+      }
+
+      wrap.append(title, grid);
+      dom.stopsMap.append(wrap);
+      return;
+    }
+
+    setNtMapStatus('');
     const wrap = document.createElement('div');
     wrap.className = 'fallback-map';
 
@@ -1381,9 +1786,10 @@
   }
 
   function renderMap({ fit = false, openStopId = null } = {}) {
+    const isNt = isNtAreaMode();
     const count = state.stops.length;
     const activeRadius = getEffectiveRadius();
-    if (dom.mapHint) {
+    if (dom.mapHint && !isNt) {
       const stopWord = count === 1 ? 'stoppested' : 'stoppesteder';
       dom.mapHint.textContent = `Inden for ${activeRadius} m · ${count} ${stopWord}`;
     }
@@ -1392,6 +1798,16 @@
     if (!ensureMapInitialized()) {
       renderFallbackMap(openStopId);
       return;
+    }
+
+    if (isNt) {
+      renderNtAreaMap({ fit });
+      return;
+    }
+
+    setNtMapStatus('');
+    if (dom.mapTip) {
+      dom.mapTip.textContent = 'Tryk på et stoppested for næste afgange · Tryk på kortet for at flytte søgepunktet';
     }
 
     const L = window.L;
@@ -1456,7 +1872,7 @@
       });
 
       const marker = L.marker([stop.lat, stop.lon], { icon: stopIcon })
-        .bindPopup(buildStopPopupHtml(stop, stopDeps), { maxWidth: 300 })
+        .bindPopup(buildStopPopupHtml(stop, stopDeps, { showOpenBoardBtn: true }), { maxWidth: 300 })
         .addTo(mapState.overlayGroup);
 
       mapState.stopMarkers.set(stop.id, marker);
@@ -1677,7 +2093,21 @@
       dom.tabMap.addEventListener('click', () => switchTab('map'));
     }
     if (dom.btnMapRecenter) {
-      dom.btnMapRecenter.addEventListener('click', () => renderMap({ fit: true }));
+      dom.btnMapRecenter.addEventListener('click', () => {
+        if (isNtAreaMode()) {
+          mapState.ntHasFittedOverview = false;
+        }
+        renderMap({ fit: true });
+      });
+    }
+    if (dom.stopsMap) {
+      dom.stopsMap.addEventListener('click', (ev) => {
+        const target = ev.target && ev.target.closest ? ev.target.closest('[data-open-departures]') : null;
+        if (target) {
+          ev.stopPropagation();
+          switchTab('departures');
+        }
+      });
     }
 
     dom.btnSettingsToggle.addEventListener('click', () => toggleSettings());
@@ -1692,10 +2122,26 @@
     });
 
     dom.selectRadius.addEventListener('change', () => {
-      const nextRadius = Number(dom.selectRadius.value);
+      const rawVal = dom.selectRadius.value;
+      if (rawVal === NT_AREA_VALUE) {
+        state.radius = NT_AREA_VALUE;
+        localStorage.setItem(STORAGE_KEYS.radius, NT_AREA_VALUE);
+        if (state.activePresetId) {
+          state.activePresetId = null;
+          updatePresetButtonsUI();
+        }
+        mapState.ntHasFittedOverview = false;
+        mapState.ntSelectedStop = null;
+        updateConstraintsUI();
+        switchTab('map');
+        return;
+      }
+
+      const nextRadius = Number(rawVal);
       if (!ALLOWED_RADII.includes(nextRadius)) return;
       state.radius = nextRadius;
       localStorage.setItem(STORAGE_KEYS.radius, String(nextRadius));
+      mapState.ntSelectedStop = null;
       if (state.activePresetId) {
         state.activePresetId = null;
         updatePresetButtonsUI();
