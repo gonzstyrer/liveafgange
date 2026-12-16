@@ -109,6 +109,7 @@
               <option value="250">250 m</option>
               <option value="500">500 m</option>
               <option value="1000">1000 m</option>
+              <option value="nt">Hele NT-området</option>
             </select>
           </label>
           <label class="constraint-tag is-control" for="select-duration">
@@ -317,11 +318,12 @@
           </div>
 
           <div class="map-stage">
+            <div class="map-nt-status" id="map-nt-status" hidden role="status" aria-live="polite"></div>
             <div id="stops-map" class="stops-map" role="application" aria-label="Interaktivt kort over busstoppesteder"></div>
           </div>
 
           <div class="map-footer">
-            <p class="map-tip">Tryk på et stoppested for næste afgange · Tryk på kortet for at flytte søgepunktet</p>
+            <p class="map-tip" id="map-tip">Tryk på et stoppested for næste afgange · Tryk på kortet for at flytte søgepunktet</p>
             <div class="map-legend" aria-label="Signaturforklaring">
               <span class="legend-item"><span class="legend-dot is-user" aria-hidden="true"></span>Søgepunkt</span>
               <span class="legend-item"><span class="legend-dot is-stop" aria-hidden="true"></span>Stoppested</span>
