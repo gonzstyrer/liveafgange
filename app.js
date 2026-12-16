@@ -1450,45 +1450,73 @@
     const controller = new AbortController();
     mapState.ntFetchAbort = controller;
     mapState.ntIsFetching = true;
-    setNtMapStatus('Henter busstoppesteder i området fra OpenStreetMap…');
+    setNtMapStatus('Henter busstoppesteder i området…');
 
-    const query = `[out:json][timeout:20];(node["highway"="bus_stop"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)});node["public_transport"="platform"]["bus"="yes"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}););out body;`;
+    // 1) Try Geofabrik Postpass first (PostGIS spatial index, fast and reliable)
+    let fetchedStops = null;
+    try {
+      const sql = `SELECT osm_id, COALESCE(tags->>'name', tags->>'description', 'Busstoppested') AS name, COALESCE(tags->>'route_ref', tags->>'bus_lines', '') AS route_ref, ST_Y(geom) AS lat, ST_X(geom) AS lon FROM postpass_point WHERE geom && ST_MakeEnvelope(${w.toFixed(5)}, ${s.toFixed(5)}, ${e.toFixed(5)}, ${n.toFixed(5)}, 4326) AND (tags @> '{"highway":"bus_stop"}'::jsonb OR tags @> '{"public_transport":"platform","bus":"yes"}'::jsonb)`;
+      const postpassUrl = `https://postpass.geofabrik.de/api/interpreter?options%5Bgeojson%5D=false&data=${encodeURIComponent(sql)}`;
+      const ppRes = await fetch(postpassUrl, { method: 'GET', signal: controller.signal });
+      if (ppRes.ok) {
+        const ppData = await ppRes.json();
+        if (ppData && Array.isArray(ppData.result)) {
+          fetchedStops = ppData.result
+            .filter((row) => row && Number.isFinite(Number(row.lat)) && Number.isFinite(Number(row.lon)))
+            .map((row) => ({
+              id: `osm-${row.osm_id}`,
+              name: String(row.name || 'Busstoppested'),
+              lat: Number(row.lat),
+              lon: Number(row.lon),
+              routes: String(row.route_ref || '').replace(/;/g, ', '),
+            }));
+        }
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
 
-    let data = null;
-    for (const endpoint of OVERPASS_ENDPOINTS) {
-      try {
-        const res = await fetch(`${endpoint}?data=${encodeURIComponent(query)}`, {
-          method: 'GET',
-          signal: controller.signal,
-        });
-        if (!res.ok) continue;
-        data = await res.json();
-        break;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
+    // 2) Fallback to Overpass mirrors
+    if (!fetchedStops) {
+      const query = `[out:json][timeout:15];(node["highway"="bus_stop"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)});node["public_transport"="platform"]["bus"="yes"](${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}););out body;`;
+      for (const endpoint of OVERPASS_ENDPOINTS) {
+        try {
+          const res = await fetch(`${endpoint}?data=${encodeURIComponent(query)}`, {
+            method: 'GET',
+            signal: controller.signal,
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (data && Array.isArray(data.elements)) {
+            fetchedStops = data.elements
+              .filter((el) => el && Number.isFinite(el.lat) && Number.isFinite(el.lon))
+              .map((el) => {
+                const tags = el.tags || {};
+                return {
+                  id: `osm-${el.id}`,
+                  name: tags.name || tags.description || 'Busstoppested',
+                  lat: el.lat,
+                  lon: el.lon,
+                  routes: String(tags.route_ref || tags.bus_lines || '').replace(/;/g, ', '),
+                };
+              });
+            break;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
       }
     }
 
     mapState.ntIsFetching = false;
-    if (!data || !Array.isArray(data.elements)) {
+    if (!fetchedStops) {
       setNtMapStatus('Kunne ikke hente stoppesteder lige nu — tryk på kortet for at søge direkte');
       return;
     }
 
     mapState.ntFetchedKeys.add(bboxKey);
-    for (const el of data.elements) {
-      if (!el || !Number.isFinite(el.lat) || !Number.isFinite(el.lon)) continue;
-      const tags = el.tags || {};
-      const name = tags.name || tags.description || 'Busstoppested';
-      const routes = tags.route_ref || tags.bus_lines || '';
-      const id = `osm-${el.id}`;
-      mapState.ntOsmStops.set(id, {
-        id,
-        name,
-        lat: el.lat,
-        lon: el.lon,
-        routes,
-      });
+    for (const stop of fetchedStops) {
+      mapState.ntOsmStops.set(stop.id, stop);
     }
 
     if (state.activeTab === 'map' && isNtAreaMode()) {
