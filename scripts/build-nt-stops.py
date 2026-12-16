@@ -1,10 +1,7 @@
 #!/usr/bin/env python3
 """
 Bygger en kompakt JSON-liste over alle busstoppesteder i NT-området
-(Region Nordjylland) ud fra OpenStreetMap-data.
-
-Primær kilde: Geofabrik Denmark OSM PBF (via osmium-tool) — hurtig og stabil i CI.
-Fallback-kilde: Overpass API (private.coffee / overpass-api.de).
+(Region Nordjylland) ud fra OpenStreetMap-data via Overpass API.
 """
 
 from __future__ import annotations
@@ -12,10 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import shutil
-import subprocess
 import sys
-import tempfile
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -27,10 +21,10 @@ MIN_LON = 8.15
 MAX_LAT = 57.76
 MAX_LON = 11.20
 
-GEOFABRIK_DK_PBF = "https://download.geofabrik.de/europe/denmark-latest.osm.pbf"
 OVERPASS_ENDPOINTS = [
     "https://overpass.private.coffee/api/interpreter",
     "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ]
 
 
@@ -69,7 +63,6 @@ def classify_bus_stop(tags: dict) -> int:
     if pt == "platform":
         if bus == "yes":
             return 2
-        # Udeluk rene tog-/letbane-/færgeperroner
         non_bus = any(
             tags.get(k) in ("yes", "rail", "light_rail", "tram", "subway", "ferry", "platform")
             for k in ("train", "railway", "light_rail", "tram", "subway", "ferry")
@@ -106,7 +99,6 @@ def deduplicate_stops(raw_stops: list[dict]) -> list[list]:
     primary = [s for s in raw_stops if s["prio"] == 2]
     secondary = [s for s in raw_stops if s["prio"] == 1]
 
-    # Spatial grid (~0.001 deg ~ 110m) for hurtig nabo-opslag
     grid: dict[tuple[int, int], list[dict]] = {}
 
     def cell(lat: float, lon: float) -> tuple[int, int]:
@@ -127,7 +119,6 @@ def deduplicate_stops(raw_stops: list[dict]) -> list[list]:
         dup = False
         for other in near:
             dist = haversine_m(stop["lat"], stop["lon"], other["lat"], other["lon"])
-            # Kun dublet hvis samme punkt (< 4 m) eller identisk navn meget tæt på (< 10 m)
             if dist < 4.0 or (dist < 10.0 and other["name"].lower() == stop["name"].lower()):
                 if not other["routes"] and stop["routes"]:
                     other["routes"] = stop["routes"]
@@ -200,62 +191,14 @@ def parse_geojsonseq(path: Path) -> list[dict]:
     return stops
 
 
-def fetch_via_geofabrik() -> tuple[list[dict], str]:
-    if not shutil.which("osmium"):
-        raise RuntimeError("osmium-tool er ikke installeret")
-
-    with tempfile.TemporaryDirectory(prefix="nt-stops-") as tmp:
-        tmp_dir = Path(tmp)
-        dk_pbf = tmp_dir / "denmark-latest.osm.pbf"
-        nt_pbf = tmp_dir / "nt.osm.pbf"
-        stops_pbf = tmp_dir / "nt-stops.osm.pbf"
-        geojsonseq = tmp_dir / "nt-stops.geojsonseq"
-
-        print(f"Henter {GEOFABRIK_DK_PBF} ...", flush=True)
-        subprocess.run(
-            ["curl", "-fsSL", "--retry", "3", "--max-time", "240", "-o", str(dk_pbf), GEOFABRIK_DK_PBF],
-            check=True,
-        )
-
-        bbox = f"{MIN_LON},{MIN_LAT},{MAX_LON},{MAX_LAT}"
-        print(f"Udtrækker NT-område ({bbox}) ...", flush=True)
-        subprocess.run(
-            ["osmium", "extract", "-b", bbox, "--strategy=simple", str(dk_pbf), "-o", str(nt_pbf)],
-            check=True,
-        )
-
-        print("Filtrerer busstoppesteder ...", flush=True)
-        subprocess.run(
-            [
-                "osmium",
-                "tags-filter",
-                str(nt_pbf),
-                "n/highway=bus_stop",
-                "n/public_transport=platform",
-                "n/public_transport=stop_position",
-                "-o",
-                str(stops_pbf),
-            ],
-            check=True,
-        )
-
-        print("Eksporterer til GeoJSONSeq ...", flush=True)
-        subprocess.run(
-            ["osmium", "export", "-f", "geojsonseq", "-a", "id", str(stops_pbf), "-o", str(geojsonseq)],
-            check=True,
-        )
-
-        stops = parse_geojsonseq(geojsonseq)
-        return stops, "OpenStreetMap (Geofabrik)"
-
-
-def fetch_via_overpass() -> tuple[list[dict], str]:
-    bbox = f"{MIN_LAT},{MIN_LON},{MAX_LAT},{MAX_LON}"
+def query_overpass_bbox(
+    s: float, w: float, n: float, e: float, query_timeout: int = 25, http_timeout: int = 35
+) -> tuple[list[dict], str]:
+    bbox = f"{s:.4f},{w:.4f},{n:.4f},{e:.4f}"
     query = (
-        f"[out:json][timeout:60];("
+        f"[out:json][timeout:{query_timeout}];("
         f'node["highway"="bus_stop"]({bbox});'
         f'node["public_transport"="platform"]["bus"="yes"]({bbox});'
-        f'node["public_transport"="stop_position"]["bus"="yes"]({bbox});'
         f");out body;"
     )
     encoded = urllib.parse.urlencode({"data": query}).encode("utf-8")
@@ -263,7 +206,7 @@ def fetch_via_overpass() -> tuple[list[dict], str]:
     last_err = None
     for endpoint in OVERPASS_ENDPOINTS:
         try:
-            print(f"Forsøger Overpass fallback: {endpoint} ...", flush=True)
+            print(f"Henter NT-stoppesteder ({bbox}) fra {endpoint} ...", flush=True)
             req = urllib.request.Request(
                 endpoint,
                 data=encoded,
@@ -273,7 +216,7 @@ def fetch_via_overpass() -> tuple[list[dict], str]:
                 },
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=75) as resp:
+            with urllib.request.urlopen(req, timeout=http_timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             elements = data.get("elements") or []
             stops: list[dict] = []
@@ -298,12 +241,34 @@ def fetch_via_overpass() -> tuple[list[dict], str]:
                     }
                 )
             if stops:
-                return stops, "OpenStreetMap (Overpass)"
+                return stops, f"OpenStreetMap ({urllib.parse.urlparse(endpoint).netloc})"
         except Exception as err:
             last_err = err
-            print(f"Overpass-fejl fra {endpoint}: {err}", file=sys.stderr)
+            print(f"Overpass-fejl fra {endpoint}: {err}", file=sys.stderr, flush=True)
 
-    raise RuntimeError(f"Alle Overpass-servere fejlede: {last_err}")
+    raise RuntimeError(f"Alle Overpass-servere fejlede for {bbox}: {last_err}")
+
+
+def fetch_nt_stops() -> tuple[list[dict], str]:
+    try:
+        return query_overpass_bbox(MIN_LAT, MIN_LON, MAX_LAT, MAX_LON, query_timeout=25, http_timeout=35)
+    except Exception as err:
+        print(f"Samlet forespørgsel fejlede ({err}); prøver 4 kvadranter...", file=sys.stderr, flush=True)
+
+    mid_lat = (MIN_LAT + MAX_LAT) / 2.0
+    mid_lon = (MIN_LON + MAX_LON) / 2.0
+    quadrants = [
+        (MIN_LAT, MIN_LON, mid_lat, mid_lon),
+        (MIN_LAT, mid_lon, mid_lat, MAX_LON),
+        (mid_lat, MIN_LON, MAX_LAT, mid_lon),
+        (mid_lat, mid_lon, MAX_LAT, MAX_LON),
+    ]
+    all_stops: list[dict] = []
+    source = "OpenStreetMap (Overpass)"
+    for qs, qw, qn, qe in quadrants:
+        chunk, source = query_overpass_bbox(qs, qw, qn, qe, query_timeout=20, http_timeout=28)
+        all_stops.extend(chunk)
+    return all_stops, source
 
 
 def main() -> int:
@@ -316,11 +281,7 @@ def main() -> int:
         raw_stops = parse_geojsonseq(Path(args.from_geojsonseq))
         source = "OpenStreetMap (lokal test)"
     else:
-        try:
-            raw_stops, source = fetch_via_geofabrik()
-        except Exception as err:
-            print(f"Geofabrik-udtræk fejlede ({err}); prøver Overpass-fallback...", file=sys.stderr)
-            raw_stops, source = fetch_via_overpass()
+        raw_stops, source = fetch_nt_stops()
 
     compact_stops = deduplicate_stops(raw_stops)
     if len(compact_stops) < 1 and not args.from_geojsonseq:
