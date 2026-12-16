@@ -64,6 +64,7 @@
     radius: readSavedNumber(STORAGE_KEYS.radius, ALLOWED_RADII, DEFAULT_RADIUS_METERS),
     duration: readSavedNumber(STORAGE_KEYS.duration, ALLOWED_DURATIONS, DEFAULT_MINUTES_AHEAD),
     sort: readSavedSort(),
+    activeTab: 'departures',
     hasServerProxy: false,
     hasServerKey: false,
     activePresetId: null,
@@ -73,6 +74,15 @@
     lastFetchedAt: null,
     isLoading: false,
     demoAnchorMs: Date.now(),
+  };
+
+  // Leaflet Map State (lazy-initialized when user opens Kort tab)
+  const mapState = {
+    instance: null,
+    tileLayer: null,
+    overlayGroup: null,
+    stopMarkers: new Map(),
+    lastFitKey: '',
   };
 
   // DOM References
@@ -106,6 +116,15 @@
     inputLat: document.getElementById('input-lat'),
     inputLon: document.getElementById('input-lon'),
     noticeBanner: document.getElementById('notice-banner'),
+    tabDepartures: document.getElementById('tab-departures'),
+    tabMap: document.getElementById('tab-map'),
+    tabDepCount: document.getElementById('tab-dep-count'),
+    tabStopsCount: document.getElementById('tab-stops-count'),
+    panelDepartures: document.getElementById('panel-departures'),
+    panelMap: document.getElementById('panel-map'),
+    stopsMap: document.getElementById('stops-map'),
+    mapHint: document.getElementById('map-hint'),
+    btnMapRecenter: document.getElementById('btn-map-recenter'),
     departureCount: document.getElementById('departure-count'),
     departuresList: document.getElementById('departures-list'),
     emptyState: document.getElementById('empty-state'),
@@ -305,6 +324,7 @@
     if (metaTheme) {
       metaTheme.setAttribute('content', theme === 'dark' ? '#12161c' : '#f5f3ee');
     }
+    updateMapTiles(theme);
   }
 
   function toggleSettings(forceOpen) {
@@ -913,6 +933,9 @@
   function renderBoard() {
     const items = getFilteredSortedDepartures();
     dom.departureCount.textContent = String(items.length);
+    if (dom.tabDepCount) {
+      dom.tabDepCount.textContent = String(items.length);
+    }
 
     if (items.length === 0) {
       const activeRadius = getEffectiveRadius();
@@ -930,6 +953,9 @@
         dom.emptyTitle.textContent = `Ingen busafgange de næste ${state.duration} min`;
         dom.emptyDescription.textContent =
           `Der er fundet ${state.stops.length} stoppested(er) inden for ${activeRadius} m, men ingen busafgange inden for de næste ${state.duration} minutter.`;
+      }
+      if (state.activeTab === 'map') {
+        renderMap({ fit: false });
       }
       return;
     }
@@ -1051,11 +1077,22 @@
 
     dom.departuresList.innerHTML = '';
     dom.departuresList.append(fragment);
+
+    if (state.activeTab === 'map') {
+      renderMap({ fit: false });
+    }
   }
 
   function renderStops() {
     const count = state.stops.length;
     dom.stopsCountLabel.textContent = `${count} fundet`;
+    if (dom.tabStopsCount) {
+      dom.tabStopsCount.textContent = String(count);
+    }
+    if (dom.mapHint) {
+      const stopWord = count === 1 ? 'stoppested' : 'stoppesteder';
+      dom.mapHint.textContent = `Inden for ${getEffectiveRadius()} m · ${count} ${stopWord}`;
+    }
     dom.stopsList.innerHTML = '';
 
     if (count === 0) {
@@ -1063,13 +1100,19 @@
       li.className = 'stop-chip';
       li.textContent = state.coords ? `Ingen stoppesteder inden for ${getEffectiveRadius()} m` : 'Ingen GPS-position valgt endnu';
       dom.stopsList.append(li);
+      if (state.activeTab === 'map') {
+        renderMap({ fit: true });
+      }
       return;
     }
 
     const fragment = document.createDocumentFragment();
     for (const stop of state.stops) {
       const li = document.createElement('li');
-      li.className = 'stop-chip';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'stop-chip-btn';
+      btn.title = 'Vis stoppested på kortet';
 
       const name = document.createElement('span');
       name.className = 'stop-chip-name';
@@ -1079,10 +1122,374 @@
       dist.className = 'stop-chip-dist';
       dist.textContent = `${stop.dist} m`;
 
-      li.append(name, dist);
+      btn.append(name, dist);
+      btn.addEventListener('click', () => {
+        switchTab('map', { openStopId: stop.id });
+      });
+
+      li.append(btn);
       fragment.append(li);
     }
     dom.stopsList.append(fragment);
+
+    if (state.activeTab === 'map') {
+      renderMap({ fit: true });
+    }
+  }
+
+  // =========================================================================
+  // Interactive Map Tab (Leaflet + OpenStreetMap / CartoDB)
+  // =========================================================================
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function updateMapTiles(theme) {
+    if (!mapState.instance || typeof window.L === 'undefined') return;
+    if (mapState.tileLayer) {
+      mapState.instance.removeLayer(mapState.tileLayer);
+    }
+    const isDark = theme === 'dark';
+    const tileUrl = isDark
+      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+
+    mapState.tileLayer = window.L.tileLayer(tileUrl, {
+      attribution: '&copy; OpenStreetMap-bidragydere &copy; CARTO',
+      subdomains: 'abcd',
+      maxZoom: 20,
+    }).addTo(mapState.instance);
+  }
+
+  function ensureMapInitialized() {
+    if (mapState.instance) return true;
+    if (!dom.stopsMap || typeof window.L === 'undefined') {
+      return false;
+    }
+
+    const startLat = state.coords ? state.coords.lat : 56.2639;
+    const startLon = state.coords ? state.coords.lon : 9.5018;
+    const startZoom = state.coords ? 17 : 7;
+
+    const map = window.L.map(dom.stopsMap, {
+      zoomControl: true,
+      scrollWheelZoom: true,
+    }).setView([startLat, startLon], startZoom);
+
+    mapState.instance = map;
+    mapState.overlayGroup = window.L.featureGroup().addTo(map);
+    updateMapTiles(document.documentElement.getAttribute('data-theme') || 'light');
+
+    // Tap/click on the map moves the search point (manual GPS)
+    map.on('click', (e) => {
+      const lat = e.latlng.lat;
+      const lon = e.latlng.lng;
+      state.demoAnchorMs = Date.now();
+      setPosition({
+        lat,
+        lon,
+        label: 'Valgt punkt på kort',
+        isGps: false,
+      });
+    });
+
+    return true;
+  }
+
+  function getDeparturesForStop(stop, allDepartures) {
+    const prefix = `${stop.id}-`;
+    return allDepartures.filter((dep) => {
+      if (dep.id && String(dep.id).startsWith(prefix)) return true;
+      return dep.stopName === stop.name && dep.stopDist === stop.dist;
+    });
+  }
+
+  function buildStopPopupHtml(stop, stopDeps) {
+    const header = `
+      <div class="map-popup-header">
+        <span class="map-popup-title">${escapeHtml(stop.name)}</span>
+        <span class="map-popup-dist">${escapeHtml(stop.dist)} m</span>
+      </div>
+    `;
+
+    if (stopDeps.length === 0) {
+      return `${header}<p class="map-popup-empty">Ingen busafgange inden for de næste ${escapeHtml(state.duration)} min.</p>`;
+    }
+
+    const rows = stopDeps
+      .slice(0, 5)
+      .map((dep) => {
+        const mins = Math.max(0, dep.minutesUntil);
+        const badgeCls = getBusBadgeClass(dep.line, dep.category);
+        const delayTxt = dep.cancelled
+          ? ' (Aflyst)'
+          : dep.delayMin > 0
+            ? ` (+${dep.delayMin})`
+            : '';
+        const minsTxt = mins === 0 ? 'Nu' : `${mins} min`;
+        return `
+          <li class="map-popup-item">
+            <span class="map-popup-badge ${escapeHtml(badgeCls)}">${escapeHtml(dep.line)}</span>
+            <span class="map-popup-dir">mod ${escapeHtml(dep.direction)}</span>
+            <span class="map-popup-mins">${escapeHtml(minsTxt)}${escapeHtml(delayTxt)}</span>
+          </li>
+        `;
+      })
+      .join('');
+
+    return `${header}<ul class="map-popup-list">${rows}</ul>`;
+  }
+
+  function renderFallbackMap(openStopId = null) {
+    if (!dom.stopsMap) return;
+    const activeRadius = getEffectiveRadius();
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const ringColor = isDark ? '#f5b700' : '#0b6bcb';
+
+    dom.stopsMap.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'fallback-map';
+
+    // Relative radar rings representing 50% and 100% of activeRadius
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'fallback-map-svg');
+    svg.setAttribute('viewBox', '0 0 400 400');
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.innerHTML = `
+      <circle cx="200" cy="200" r="150" fill="${ringColor}" fill-opacity="0.08" stroke="${ringColor}" stroke-width="2" stroke-dasharray="6 6" />
+      <circle cx="200" cy="200" r="75" fill="none" stroke="${ringColor}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="3 4" />
+      <line x1="200" y1="36" x2="200" y2="364" stroke="${ringColor}" stroke-opacity="0.2" stroke-width="1" />
+      <line x1="36" y1="200" x2="364" y2="200" stroke="${ringColor}" stroke-opacity="0.2" stroke-width="1" />
+      <text x="200" y="28" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" opacity="0.55">N</text>
+      <text x="200" y="382" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" opacity="0.55">S</text>
+      <text x="378" y="204" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" opacity="0.55">Ø</text>
+      <text x="22" y="204" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" opacity="0.55">V</text>
+    `;
+    wrap.append(svg);
+
+    const note = document.createElement('div');
+    note.className = 'fallback-map-note';
+    note.textContent = `Nærkort · Radius ${activeRadius} m`;
+    wrap.append(note);
+
+    const userDot = document.createElement('div');
+    userDot.className = 'fallback-user-dot map-user-pin';
+    wrap.append(userDot);
+
+    if (!state.coords) {
+      dom.stopsMap.append(wrap);
+      return;
+    }
+
+    const { lat, lon } = state.coords;
+    const filteredDeps = getFilteredSortedDepartures();
+    const metersPerDegLat = 111111;
+    const metersPerDegLon = 111111 * Math.cos((lat * Math.PI) / 180);
+    const spanMeters = Math.max(activeRadius * 1.35, 30);
+
+    let popupEl = null;
+    const openStopPopup = (stop, stopDeps) => {
+      if (popupEl) popupEl.remove();
+      popupEl = document.createElement('div');
+      popupEl.className = 'fallback-popup';
+      popupEl.innerHTML = `<button type="button" class="fallback-popup-close" aria-label="Luk">&times;</button>${buildStopPopupHtml(stop, stopDeps)}`;
+      popupEl.addEventListener('click', (ev) => ev.stopPropagation());
+      popupEl.querySelector('.fallback-popup-close').addEventListener('click', () => {
+        popupEl.remove();
+        popupEl = null;
+        mapState.selectedFallbackStopId = null;
+      });
+      mapState.selectedFallbackStopId = stop.id;
+      wrap.append(popupEl);
+    };
+
+    for (const stop of state.stops) {
+      if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+      const dxMeters = (stop.lon - lon) * metersPerDegLon;
+      const dyMeters = (stop.lat - lat) * metersPerDegLat;
+      const pctX = Math.max(8, Math.min(92, 50 + (dxMeters / spanMeters) * 42));
+      const pctY = Math.max(10, Math.min(90, 50 - (dyMeters / spanMeters) * 42));
+
+      const stopDeps = getDeparturesForStop(stop, filteredDeps);
+      const pinText = stopDeps.length > 0 ? String(stopDeps.length) : '•';
+      const pinCls = stopDeps.length > 0 ? 'map-stop-pin' : 'map-stop-pin has-no-deps';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fallback-stop-btn';
+      btn.style.left = `${pctX}%`;
+      btn.style.top = `${pctY}%`;
+      btn.title = `${stop.name} (${stop.dist} m)`;
+      btn.innerHTML = `<div class="${pinCls}">${escapeHtml(pinText)}</div>`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        openStopPopup(stop, stopDeps);
+      });
+      wrap.append(btn);
+
+      if ((openStopId || mapState.selectedFallbackStopId) === stop.id) {
+        openStopPopup(stop, stopDeps);
+      }
+    }
+
+    // Tap empty radar area to move search point
+    wrap.addEventListener('click', (ev) => {
+      const rect = wrap.getBoundingClientRect();
+      const relX = (ev.clientX - rect.left) / rect.width - 0.5;
+      const relY = 0.5 - (ev.clientY - rect.top) / rect.height;
+      const newLat = lat + (relY * 2 * spanMeters) / metersPerDegLat;
+      const newLon = lon + (relX * 2 * spanMeters) / metersPerDegLon;
+      mapState.selectedFallbackStopId = null;
+      state.demoAnchorMs = Date.now();
+      setPosition({
+        lat: newLat,
+        lon: newLon,
+        label: 'Valgt punkt på kort',
+        isGps: false,
+      });
+    });
+
+    dom.stopsMap.append(wrap);
+  }
+
+  function renderMap({ fit = false, openStopId = null } = {}) {
+    const count = state.stops.length;
+    const activeRadius = getEffectiveRadius();
+    if (dom.mapHint) {
+      const stopWord = count === 1 ? 'stoppested' : 'stoppesteder';
+      dom.mapHint.textContent = `Inden for ${activeRadius} m · ${count} ${stopWord}`;
+    }
+
+    if (state.activeTab !== 'map') return;
+    if (!ensureMapInitialized()) {
+      renderFallbackMap(openStopId);
+      return;
+    }
+
+    const L = window.L;
+    const map = mapState.instance;
+
+    // Preserve any currently open stop popup across 10s countdown re-renders
+    let preservedStopId = openStopId;
+    if (!preservedStopId) {
+      for (const [stopId, existingMarker] of mapState.stopMarkers.entries()) {
+        if (existingMarker.isPopupOpen()) {
+          preservedStopId = stopId;
+          break;
+        }
+      }
+    }
+
+    mapState.overlayGroup.clearLayers();
+    mapState.stopMarkers.clear();
+
+    if (!state.coords) return;
+
+    const { lat, lon, label } = state.coords;
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const circleColor = isDark ? '#f5b700' : '#0b6bcb';
+
+    // Radius circle
+    const radiusCircle = L.circle([lat, lon], {
+      radius: activeRadius,
+      color: circleColor,
+      weight: 2,
+      dashArray: '6 6',
+      fillColor: circleColor,
+      fillOpacity: 0.1,
+      interactive: false,
+    }).addTo(mapState.overlayGroup);
+
+    // Search/GPS position marker
+    const userIcon = L.divIcon({
+      className: '',
+      html: '<div class="map-user-pin"></div>',
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+    });
+    L.marker([lat, lon], { icon: userIcon, zIndexOffset: 500 })
+      .bindTooltip(escapeHtml(label || 'Søgepunkt'), { direction: 'top', offset: [0, -10] })
+      .addTo(mapState.overlayGroup);
+
+    // Bus stop markers with live departure popups
+    const filteredDeps = getFilteredSortedDepartures();
+    for (const stop of state.stops) {
+      if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lon)) continue;
+      const stopDeps = getDeparturesForStop(stop, filteredDeps);
+      const pinText = stopDeps.length > 0 ? String(stopDeps.length) : '•';
+      const pinCls = stopDeps.length > 0 ? 'map-stop-pin' : 'map-stop-pin has-no-deps';
+
+      const stopIcon = L.divIcon({
+        className: '',
+        html: `<div class="${pinCls}">${escapeHtml(pinText)}</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15],
+        popupAnchor: [0, -16],
+      });
+
+      const marker = L.marker([stop.lat, stop.lon], { icon: stopIcon })
+        .bindPopup(buildStopPopupHtml(stop, stopDeps), { maxWidth: 300 })
+        .addTo(mapState.overlayGroup);
+
+      mapState.stopMarkers.set(stop.id, marker);
+    }
+
+    const fitKey = `${lat.toFixed(5)},${lon.toFixed(5)},${activeRadius}`;
+    if (fit || mapState.lastFitKey !== fitKey) {
+      mapState.lastFitKey = fitKey;
+      const bounds = radiusCircle.getBounds();
+      for (const stop of state.stops) {
+        if (Number.isFinite(stop.lat) && Number.isFinite(stop.lon)) {
+          bounds.extend([stop.lat, stop.lon]);
+        }
+      }
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 18 });
+    }
+
+    if (preservedStopId && mapState.stopMarkers.has(preservedStopId)) {
+      const targetMarker = mapState.stopMarkers.get(preservedStopId);
+      if (openStopId) {
+        map.panTo(targetMarker.getLatLng(), { animate: true });
+      }
+      targetMarker.openPopup();
+    }
+  }
+
+  function switchTab(tabName, options = {}) {
+    const nextTab = tabName === 'map' ? 'map' : 'departures';
+    state.activeTab = nextTab;
+
+    const isMap = nextTab === 'map';
+    if (dom.tabDepartures) {
+      dom.tabDepartures.classList.toggle('is-active', !isMap);
+      dom.tabDepartures.setAttribute('aria-selected', String(!isMap));
+    }
+    if (dom.tabMap) {
+      dom.tabMap.classList.toggle('is-active', isMap);
+      dom.tabMap.setAttribute('aria-selected', String(isMap));
+    }
+    if (dom.panelDepartures) {
+      dom.panelDepartures.hidden = isMap;
+    }
+    if (dom.panelMap) {
+      dom.panelMap.hidden = !isMap;
+    }
+
+    if (isMap) {
+      window.requestAnimationFrame(() => {
+        if (ensureMapInitialized()) {
+          mapState.instance.invalidateSize();
+        }
+        renderMap({ fit: true, openStopId: options.openStopId || null });
+      });
+    }
   }
 
   // =========================================================================
@@ -1237,7 +1644,20 @@
     dom.btnThemeToggle.addEventListener('click', () => {
       const current = document.documentElement.getAttribute('data-theme');
       applyTheme(current === 'dark' ? 'light' : 'dark');
+      if (state.activeTab === 'map') {
+        renderMap({ fit: false });
+      }
     });
+
+    if (dom.tabDepartures) {
+      dom.tabDepartures.addEventListener('click', () => switchTab('departures'));
+    }
+    if (dom.tabMap) {
+      dom.tabMap.addEventListener('click', () => switchTab('map'));
+    }
+    if (dom.btnMapRecenter) {
+      dom.btnMapRecenter.addEventListener('click', () => renderMap({ fit: true }));
+    }
 
     dom.btnSettingsToggle.addEventListener('click', () => toggleSettings());
     dom.btnSettingsClose.addEventListener('click', () => toggleSettings(false));

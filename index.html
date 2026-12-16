@@ -17,7 +17,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261214">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="styles.css?v=20261216">
 </head>
 <body>
   <div class="app-shell">
@@ -235,39 +236,98 @@
       <!-- Status / Error Notice -->
       <div class="notice-banner" id="notice-banner" hidden role="status" aria-live="polite"></div>
 
-      <!-- Departures Board -->
-      <section class="board-section" aria-label="Kommende busafgange inden for 50 meter">
-        <div class="section-heading">
-          <h2>Kommende busser <span class="count-pill" id="departure-count">0</span></h2>
-          <span class="section-hint" id="board-hint">Inden for 50 m · 0–20 min</span>
-        </div>
+      <!-- View Tabs: Afgange | Kort -->
+      <nav class="view-tabs" id="view-tabs" role="tablist" aria-label="Skift mellem afgangstavle og kort">
+        <button type="button" class="view-tab is-active" id="tab-departures" role="tab" aria-selected="true" aria-controls="panel-departures" data-tab="departures">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="8" y1="6" x2="21" y2="6"/>
+            <line x1="8" y1="12" x2="21" y2="12"/>
+            <line x1="8" y1="18" x2="21" y2="18"/>
+            <line x1="3" y1="6" x2="3.01" y2="6"/>
+            <line x1="3" y1="12" x2="3.01" y2="12"/>
+            <line x1="3" y1="18" x2="3.01" y2="18"/>
+          </svg>
+          <span>Afgange</span>
+          <span class="tab-badge" id="tab-dep-count">0</span>
+        </button>
+        <button type="button" class="view-tab" id="tab-map" role="tab" aria-selected="false" aria-controls="panel-map" data-tab="map">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/>
+            <line x1="8" y1="2" x2="8" y2="18"/>
+            <line x1="16" y1="6" x2="16" y2="22"/>
+          </svg>
+          <span>Kort</span>
+          <span class="tab-badge" id="tab-stops-count">0</span>
+        </button>
+      </nav>
 
-        <ol class="departures-list" id="departures-list" aria-live="polite">
-          <!-- Departure rows rendered dynamically -->
-        </ol>
-
-        <div class="empty-state" id="empty-state" hidden>
-          <div class="empty-icon" aria-hidden="true">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"/>
-              <polyline points="12 6 12 12 16 14"/>
-            </svg>
+      <!-- Tab 1: Departures & Stops List -->
+      <div class="tab-panel" id="panel-departures" role="tabpanel" aria-labelledby="tab-departures">
+        <!-- Departures Board -->
+        <section class="board-section" aria-label="Kommende busafgange inden for valgt radius">
+          <div class="section-heading">
+            <h2>Kommende busser <span class="count-pill" id="departure-count">0</span></h2>
+            <span class="section-hint" id="board-hint">Inden for 50 m · 0–20 min</span>
           </div>
-          <h3 id="empty-title">Ingen busafgange inden for 50 m</h3>
-          <p id="empty-description">Der er ingen planlagte busser inden for de næste 20 minutter ved stoppesteder tættere end 50 meter på din position.</p>
-          <div class="empty-actions">
-            <button type="button" class="btn-secondary" id="btn-open-presets">Indtast GPS manuelt</button>
+
+          <ol class="departures-list" id="departures-list" aria-live="polite">
+            <!-- Departure rows rendered dynamically -->
+          </ol>
+
+          <div class="empty-state" id="empty-state" hidden>
+            <div class="empty-icon" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+              </svg>
+            </div>
+            <h3 id="empty-title">Ingen busafgange inden for 50 m</h3>
+            <p id="empty-description">Der er ingen planlagte busser inden for de næste 20 minutter ved stoppesteder tættere end 50 meter på din position.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn-secondary" id="btn-open-presets">Indtast GPS manuelt</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Detected Stops Within Radius -->
+        <section class="stops-section" id="stops-section" aria-label="Stoppesteder inden for valgt radius">
+          <div class="section-heading">
+            <h2 id="stops-heading">Stoppesteder inden for 50 m</h2>
+            <span class="section-hint" id="stops-count-label">0 fundet</span>
+          </div>
+          <ul class="stops-list" id="stops-list"></ul>
+        </section>
+      </div>
+
+      <!-- Tab 2: Interactive Stops Map -->
+      <section class="tab-panel map-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden aria-label="Kort over stoppesteder inden for valgt radius">
+        <div class="map-card">
+          <div class="map-toolbar">
+            <div class="map-toolbar-text">
+              <h2>Stoppesteder på kort</h2>
+              <span class="section-hint" id="map-hint">Inden for 50 m · 0 stoppesteder</span>
+            </div>
+            <button type="button" class="btn-secondary btn-compact" id="btn-map-recenter">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+              </svg>
+              <span>Centrér</span>
+            </button>
+          </div>
+
+          <div class="map-stage">
+            <div id="stops-map" class="stops-map" role="application" aria-label="Interaktivt kort over busstoppesteder"></div>
+          </div>
+
+          <div class="map-footer">
+            <p class="map-tip">Tryk på et stoppested for næste afgange · Tryk på kortet for at flytte søgepunktet</p>
+            <div class="map-legend" aria-label="Signaturforklaring">
+              <span class="legend-item"><span class="legend-dot is-user" aria-hidden="true"></span>Søgepunkt</span>
+              <span class="legend-item"><span class="legend-dot is-stop" aria-hidden="true"></span>Stoppested</span>
+            </div>
           </div>
         </div>
-      </section>
-
-      <!-- Detected Stops Within Radius -->
-      <section class="stops-section" id="stops-section" aria-label="Stoppesteder inden for valgt radius">
-        <div class="section-heading">
-          <h2 id="stops-heading">Stoppesteder inden for 50 m</h2>
-          <span class="section-hint" id="stops-count-label">0 fundet</span>
-        </div>
-        <ul class="stops-list" id="stops-list"></ul>
       </section>
     </main>
 
@@ -276,6 +336,7 @@
     </footer>
   </div>
 
-  <script src="app.js?v=20261214" defer></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
+  <script src="app.js?v=20261216" defer></script>
 </body>
 </html>
