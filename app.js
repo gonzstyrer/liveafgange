@@ -644,8 +644,8 @@
     const queryStart = formatCopenhagenApi2DateTime(Date.now() - DELAY_LOOKBACK_MINUTES * 60_000);
     const hafasDate = queryStart.date.replace(/-/g, '');
     const hafasTime = `${queryStart.time.replace(':', '')}00`;
-    const queryDur = duration + DELAY_LOOKBACK_MINUTES;
-    const maxJny = duration > 30 ? 350 : 250;
+    const queryDur = Math.min(1439, duration + DELAY_LOOKBACK_MINUTES);
+    const maxJny = Math.max(250, queryDur * 2);
 
     const boardRequests = stopsToQuery.map((stop, idx) => ({
       meth: 'StationBoard',
@@ -788,7 +788,8 @@
 
     const nowMs = Date.now();
     const queryStart = formatCopenhagenApi2DateTime(nowMs - DELAY_LOOKBACK_MINUTES * 60_000);
-    const queryDuration = duration + DELAY_LOOKBACK_MINUTES;
+    const queryDuration = Math.min(1439, duration + DELAY_LOOKBACK_MINUTES);
+    const maxJourneys = Math.max(150, queryDuration * 2);
     const boardRequests = stops.slice(0, MAX_STOPS_FOR_BOARDS).map(async (stop) => {
       const boardParams = new URLSearchParams({
         accessId: state.apiKey,
@@ -797,7 +798,7 @@
         time: queryStart.time,
         duration: String(queryDuration),
         products: String(BUS_PRODUCTS_BITMASK),
-        maxJourneys: String(duration > 30 ? 120 : 80),
+        maxJourneys: String(maxJourneys),
         format: 'json',
         lang: 'da',
       });
