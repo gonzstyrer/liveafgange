@@ -19,6 +19,7 @@ const DEFAULT_DURATION_MINUTES = 20;
 const MAX_ALLOWED_DURATION_MINUTES = 180;
 const MAX_STOPS_FOR_BOARDS = 20;
 const DELAY_LOOKBACK_MINUTES = 59;
+const DEPARTURE_GRACE_MS = 90_000; // behold afgang 90 sek. efter estimeret tid
 
 const HAFAS_HEADERS = {
   accept: '*/*',
@@ -368,8 +369,9 @@ async function fetchHafasDepartures(lat, lon, radius, duration) {
       const effectiveMs = rtMs || scheduledMs;
       if (!effectiveMs) continue;
 
-      const diffMin = Math.floor((effectiveMs - nowMs) / 60_000);
-      if (effectiveMs - nowMs < -30_000 || diffMin > duration) continue;
+      const diffMs = effectiveMs - nowMs;
+      const minutesUntil = Math.floor(diffMs / 60_000);
+      if (diffMs < -DEPARTURE_GRACE_MS || minutesUntil > duration) continue;
 
       const depKey = `${stop.id}-${jny.jid || idx}-${stbStop.dTimeS || ''}`;
       if (seenDepIds.has(depKey)) continue;
@@ -510,8 +512,9 @@ async function fetchApi2Departures(lat, lon, radius, duration, apiKey) {
         })
         .filter((dep) => {
           if (!dep) return false;
-          const diffMin = Math.floor((dep.effectiveMs - nowMs) / 60_000);
-          return dep.effectiveMs - nowMs >= -30_000 && diffMin <= duration;
+          const diffMs = dep.effectiveMs - nowMs;
+          const minutesUntil = Math.floor(diffMs / 60_000);
+          return diffMs >= -DEPARTURE_GRACE_MS && minutesUntil <= duration;
         });
     })
   );
