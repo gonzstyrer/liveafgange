@@ -1897,6 +1897,88 @@ input:focus {
   color: var(--accent);
 }
 
+/* Route Stop Time Popup */
+.route-stop-role {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.route-stop-role.is-origin {
+  background-color: rgba(34, 197, 94, 0.18);
+  color: #16a34a;
+}
+
+[data-theme="dark"] .route-stop-role.is-origin {
+  color: #4ade80;
+}
+
+.route-stop-line-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.route-stop-time-box {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background-color: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 8px;
+}
+
+.route-stop-time-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.route-stop-time-label {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+}
+
+.route-stop-time-clock {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-stop-time-rel {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.route-stop-time-rel.is-past {
+  color: var(--text-muted);
+}
+
+.route-stop-time-rel.is-now {
+  color: #16a34a;
+}
+
+[data-theme="dark"] .route-stop-time-rel.is-now {
+  color: #4ade80;
+}
+
+.route-stop-time-sub {
+  margin: 4px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
 /* Footer */
 .app-footer {
   margin-top: auto;

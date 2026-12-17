@@ -97,6 +97,52 @@ def is_gtfs_bus_route_type(raw_type: str | None) -> bool:
     return num == 3 or (700 <= num <= 799)
 
 
+def parse_gtfs_time_seconds(raw: str | None) -> int | None:
+    """Parser GTFS-tid ('HH:MM:SS', inkl. >= 24:00:00 over midnat) til sekunder."""
+    text = (raw or "").strip()
+    if not text:
+        return None
+    parts = text.split(":")
+    if len(parts) < 2:
+        return None
+    try:
+        h = int(parts[0])
+        m = int(parts[1])
+        s = int(parts[2]) if len(parts) >= 3 else 0
+    except ValueError:
+        return None
+    if h < 0 or m < 0 or s < 0:
+        return None
+    return h * 3600 + m * 60 + s
+
+
+def compute_stop_offsets_min(times_sec: list[int | None]) -> list[int] | None:
+    """Beregner minutforskydning fra første stop for hvert stop (interpolerer manglende tider)."""
+    n = len(times_sec)
+    known = [(i, t) for i, t in enumerate(times_sec) if t is not None]
+    if len(known) < 2:
+        return None
+
+    filled = list(times_sec)
+    first_i, first_t = known[0]
+    for i in range(first_i):
+        filled[i] = first_t
+    last_i, last_t = known[-1]
+    for i in range(last_i + 1, n):
+        filled[i] = last_t
+
+    for (i1, t1), (i2, t2) in zip(known, known[1:]):
+        span = i2 - i1
+        if span > 1:
+            for k in range(1, span):
+                filled[i1 + k] = round(t1 + (t2 - t1) * (k / span))
+
+    base = filled[0]
+    if base is None:
+        return None
+    return [max(0, round((t - base) / 60.0)) for t in filled]  # type: ignore[operator]
+
+
 def douglas_peucker(points: list[tuple[float, float]], eps: float = 0.00018) -> list[tuple[float, float]]:
     """Forenkler en polyline med Douglas-Peucker (iterativ, undgår rekursionsgrænse)."""
     n = len(points)
@@ -314,7 +360,7 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
     candidate_trip_ids = set(trip_meta.keys())
 
     # 4. stop_times.txt — hurtig enkelt gennemløb for kun de udvalgte kandidat-ture
-    trip_stops: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    trip_stops: dict[str, list[tuple[int, str, int | None]]] = defaultdict(list)
     with zf.open(members["stop_times.txt"], "r") as raw_fh:
         text_fh = io.TextIOWrapper(raw_fh, encoding="utf-8-sig", errors="replace", newline="")
         header_line = text_fh.readline()
@@ -326,6 +372,9 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
                 idx_seq = headers.index("stop_sequence")
             except ValueError:
                 idx_trip = idx_stop = idx_seq = -1
+
+            idx_arr = headers.index("arrival_time") if "arrival_time" in headers else -1
+            idx_dep = headers.index("departure_time") if "departure_time" in headers else -1
 
             if idx_trip >= 0:
                 min_cols = max(idx_trip, idx_stop, idx_seq) + 1
@@ -346,7 +395,12 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
                         seq = int(parts[idx_seq])
                     except ValueError:
                         continue
-                    trip_stops[tid].append((seq, sid))
+                    t_sec = None
+                    if idx_arr >= 0 and idx_arr < len(parts):
+                        t_sec = parse_gtfs_time_seconds(parts[idx_arr])
+                    if t_sec is None and idx_dep >= 0 and idx_dep < len(parts):
+                        t_sec = parse_gtfs_time_seconds(parts[idx_dep])
+                    trip_stops[tid].append((seq, sid, t_sec))
 
     # 5. Filtrer til ture med mindst 2 stop i NT-området og deduplisér varianter
     line_variants: dict[str, list[dict]] = defaultdict(list)
@@ -357,7 +411,7 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
         if len(seq_stops) < 2:
             continue
         seq_stops.sort(key=lambda item: item[0])
-        ordered_ids = [sid for _, sid in seq_stops]
+        ordered_ids = [sid for _, sid, _ in seq_stops]
         nt_hits = sum(1 for sid in ordered_ids if sid in nt_stop_ids)
         if nt_hits < 2:
             continue
@@ -374,10 +428,13 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
         if shape_id:
             needed_shape_ids.add(shape_id)
 
+        offsets = compute_stop_offsets_min([t_sec for _, _, t_sec in seq_stops])
+
         line_variants[line].append(
             {
                 "headsign": headsign,
                 "stop_ids": ordered_ids,
+                "offsets": offsets,
                 "shape_id": shape_id,
             }
         )
@@ -457,6 +514,8 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
                 "h": var["headsign"],
                 "s": [get_stop_idx(sid) for sid in var["stop_ids"]],
             }
+            if var.get("offsets") and len(var["offsets"]) == len(var["stop_ids"]):
+                entry["t"] = var["offsets"]
             poly = simplified_shapes.get(var["shape_id"])
             if poly and len(poly) >= 2:
                 entry["p"] = poly
