@@ -308,7 +308,11 @@ async function fetchHafasDepartures(lat, lon, radius, duration) {
   }
 
   const stopsToQuery = stops.slice(0, MAX_STOPS_FOR_BOARDS);
-  const maxJny = duration > 30 ? 300 : 200;
+  const queryStart = formatCopenhagenApi2DateTime(Date.now() - DELAY_LOOKBACK_MINUTES * 60_000);
+  const hafasDate = queryStart.date.replace(/-/g, '');
+  const hafasTime = `${queryStart.time.replace(':', '')}00`;
+  const queryDur = duration + DELAY_LOOKBACK_MINUTES;
+  const maxJny = duration > 30 ? 350 : 250;
 
   // Batch all StationBoard requests into a single HAFAS HTTP request
   const boardRequests = stopsToQuery.map((stop, idx) => ({
@@ -318,7 +322,9 @@ async function fetchHafasDepartures(lat, lon, radius, duration) {
       stbLoc: stop.lid
         ? { lid: stop.lid, extId: stop.id, name: stop.name, type: 'S' }
         : { extId: stop.id, name: stop.name, type: 'S' },
-      dur: duration,
+      date: hafasDate,
+      time: hafasTime,
+      dur: queryDur,
       maxJny,
       jnyFltrL: [{ type: 'PROD', mode: 'INC', value: String(BUS_PRODUCTS_BITMASK) }],
     },

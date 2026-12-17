@@ -641,7 +641,11 @@
     }
 
     const stopsToQuery = stops.slice(0, MAX_STOPS_FOR_BOARDS);
-    const maxJny = duration > 30 ? 300 : 200;
+    const queryStart = formatCopenhagenApi2DateTime(Date.now() - DELAY_LOOKBACK_MINUTES * 60_000);
+    const hafasDate = queryStart.date.replace(/-/g, '');
+    const hafasTime = `${queryStart.time.replace(':', '')}00`;
+    const queryDur = duration + DELAY_LOOKBACK_MINUTES;
+    const maxJny = duration > 30 ? 350 : 250;
 
     const boardRequests = stopsToQuery.map((stop, idx) => ({
       meth: 'StationBoard',
@@ -650,7 +654,9 @@
         stbLoc: stop.lid
           ? { lid: stop.lid, extId: stop.id, name: stop.name, type: 'S' }
           : { extId: stop.id, name: stop.name, type: 'S' },
-        dur: duration,
+        date: hafasDate,
+        time: hafasTime,
+        dur: queryDur,
         maxJny,
         jnyFltrL: [{ type: 'PROD', mode: 'INC', value: String(BUS_PRODUCTS_BITMASK) }],
       },
@@ -658,6 +664,7 @@
     }));
 
     const boardData = await callHafasGate(boardRequests);
+    const nowMs = Date.now();
     const seenDepIds = new Set();
     const departures = [];
 
@@ -691,6 +698,9 @@
         const rtMs = parseHafasDateTimeMs(jny.date, stbStop.dTimeR);
         const effectiveMs = rtMs || scheduledMs;
         if (!effectiveMs) continue;
+
+        const diffMin = Math.floor((effectiveMs - nowMs) / 60_000);
+        if (effectiveMs - nowMs < -30_000 || diffMin > duration) continue;
 
         const depKey = `${stop.id}-${jny.jid || idx}-${stbStop.dTimeS || ''}`;
         if (seenDepIds.has(depKey)) continue;
