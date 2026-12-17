@@ -4,6 +4,7 @@
   const DEFAULT_RADIUS_METERS = 50;
   const DEFAULT_MINUTES_AHEAD = 20;
   const MAX_STOPS_FOR_BOARDS = 20;
+  const DELAY_LOOKBACK_MINUTES = 59;
   const ALLOWED_RADII = [25, 50, 100, 150, 250, 500, 1000];
   const NT_AREA_VALUE = 'nt';
   const NT_STOP_LOOKUP_RADIUS = 100;
@@ -286,6 +287,23 @@
     const adjustedMs = utcGuessMs - firstOffset;
     const secondOffset = getCopenhagenOffsetMs(adjustedMs);
     return utcGuessMs - secondOffset;
+  }
+
+  function formatCopenhagenApi2DateTime(utcMs) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Copenhagen',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(utcMs));
+    const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+    return {
+      date: `${map.year}-${map.month}-${map.day}`,
+      time: `${map.hour}:${map.minute}`,
+    };
   }
 
   function cleanApi2BusLine(dep) {
@@ -758,13 +776,18 @@
       return { stops: [], departures: [] };
     }
 
+    const nowMs = Date.now();
+    const queryStart = formatCopenhagenApi2DateTime(nowMs - DELAY_LOOKBACK_MINUTES * 60_000);
+    const queryDuration = duration + DELAY_LOOKBACK_MINUTES;
     const boardRequests = stops.slice(0, MAX_STOPS_FOR_BOARDS).map(async (stop) => {
       const boardParams = new URLSearchParams({
         accessId: state.apiKey,
         id: stop.id,
-        duration: String(duration),
+        date: queryStart.date,
+        time: queryStart.time,
+        duration: String(queryDuration),
         products: String(BUS_PRODUCTS_BITMASK),
-        maxJourneys: String(duration > 30 ? 60 : 30),
+        maxJourneys: String(duration > 30 ? 120 : 80),
         format: 'json',
         lang: 'da',
       });
@@ -803,7 +826,11 @@
             cancelled: Boolean(dep.cancelled),
           };
         })
-        .filter(Boolean);
+        .filter((dep) => {
+          if (!dep) return false;
+          const diffMin = Math.floor((dep.effectiveMs - nowMs) / 60_000);
+          return dep.effectiveMs - nowMs >= -30_000 && diffMin <= duration;
+        });
     });
 
     const nested = await Promise.all(boardRequests);

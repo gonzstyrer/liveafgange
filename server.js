@@ -18,6 +18,7 @@ const MAX_ALLOWED_RADIUS_METERS = 2000;
 const DEFAULT_DURATION_MINUTES = 20;
 const MAX_ALLOWED_DURATION_MINUTES = 180;
 const MAX_STOPS_FOR_BOARDS = 20;
+const DELAY_LOOKBACK_MINUTES = 59;
 
 const HAFAS_HEADERS = {
   accept: '*/*',
@@ -145,6 +146,23 @@ function parseApi2DateTimeMs(dateStr, timeStr) {
   const [year, month, day] = dateParts;
   const [hour, minute, second = 0] = timeParts;
   return toCopenhagenEpochMs(year, month, day, hour, minute, second);
+}
+
+function formatCopenhagenApi2DateTime(utcMs) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Copenhagen',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(utcMs));
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+  return {
+    date: `${map.year}-${map.month}-${map.day}`,
+    time: `${map.hour}:${map.minute}`,
+  };
 }
 
 function cleanHafasBusLine(prod) {
@@ -434,14 +452,18 @@ async function fetchApi2Departures(lat, lon, radius, duration, apiKey) {
   }
 
   const nowMs = Date.now();
+  const queryStart = formatCopenhagenApi2DateTime(nowMs - DELAY_LOOKBACK_MINUTES * 60_000);
+  const queryDuration = duration + DELAY_LOOKBACK_MINUTES;
   const boardResults = await Promise.all(
     stops.slice(0, MAX_STOPS_FOR_BOARDS).map(async (stop) => {
       const boardParams = new URLSearchParams({
         accessId: apiKey,
         id: stop.id,
-        duration: String(duration),
+        date: queryStart.date,
+        time: queryStart.time,
+        duration: String(queryDuration),
         products: String(BUS_PRODUCTS_BITMASK),
-        maxJourneys: String(duration > 30 ? 60 : 30),
+        maxJourneys: String(duration > 30 ? 120 : 80),
         format: 'json',
         lang: 'da',
       });
