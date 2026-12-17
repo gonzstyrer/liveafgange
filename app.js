@@ -12,6 +12,7 @@
   const NT_DETAIL_MIN_ZOOM = 12;
   const NT_BOUNDS = [[56.55, 8.15], [57.76, 11.20]];
   const NT_STOPS_STATIC_URL = './nt-stops.json';
+  const NT_ROUTES_STATIC_URL = './nt-routes.json';
   const OVERPASS_ENDPOINTS = [
     'https://overpass.private.coffee/api/interpreter',
     'https://overpass-api.de/api/interpreter',
@@ -122,12 +123,18 @@
     instance: null,
     tileLayer: null,
     overlayGroup: null,
+    routeGroup: null,
     canvasRenderer: null,
     stopMarkers: new Map(),
     lastFitKey: '',
     ntOsmStops: new Map(),
     ntStaticStatus: 'idle', // 'idle' | 'loading' | 'loaded' | 'unavailable'
     ntStaticPromise: null,
+    ntRoutesStatus: 'idle', // 'idle' | 'loading' | 'loaded' | 'unavailable'
+    ntRoutesPromise: null,
+    ntRoutesData: null,
+    activeRoute: null,
+    routeRequestSeq: 0,
     ntSelectedStop: null,
     ntLastStopClickMs: 0,
     ntFetchedKeys: new Set(),
@@ -178,6 +185,12 @@
     mapHint: document.getElementById('map-hint'),
     mapTip: document.getElementById('map-tip'),
     mapNtStatus: document.getElementById('map-nt-status'),
+    mapRouteBar: document.getElementById('map-route-bar'),
+    mapRouteBadge: document.getElementById('map-route-badge'),
+    mapRouteTitle: document.getElementById('map-route-title'),
+    mapRouteMeta: document.getElementById('map-route-meta'),
+    btnRouteFit: document.getElementById('btn-route-fit'),
+    btnRouteClear: document.getElementById('btn-route-clear'),
     btnMapRecenter: document.getElementById('btn-map-recenter'),
     departureCount: document.getElementById('departure-count'),
     departuresList: document.getElementById('departures-list'),
@@ -837,6 +850,7 @@
             effectiveMs,
             delayMin,
             cancelled: Boolean(dep.cancelled),
+            journeyDetailRef: dep.JourneyDetailRef?.ref || '',
           };
         })
         .filter((dep) => {
@@ -1086,10 +1100,24 @@
         dep.cancelled ? 'is-cancelled' : '',
       ].filter(Boolean).join(' ');
 
-      const badge = document.createElement('div');
-      badge.className = `bus-badge ${getBusBadgeClass(dep.line, dep.category)}`;
+      const badge = document.createElement('button');
+      badge.type = 'button';
+      badge.className = `bus-badge ${getBusBadgeClass(dep.line, dep.category)} is-route-btn`;
       badge.textContent = dep.line;
-      badge.setAttribute('aria-label', `Bus ${dep.line}`);
+      badge.title = `Vis hele ruten for linje ${dep.line} på kortet`;
+      badge.setAttribute('aria-label', `Vis hele ruten for bus ${dep.line} mod ${dep.direction} på kortet`);
+      badge.addEventListener('click', () => {
+        const matchedStop = findStopForDeparture(dep);
+        showRouteForDeparture({
+          line: dep.line,
+          category: dep.category || '',
+          direction: dep.direction || '',
+          stopName: dep.stopName || (matchedStop && matchedStop.name) || '',
+          stopLat: matchedStop && Number.isFinite(matchedStop.lat) ? matchedStop.lat : (state.coords ? state.coords.lat : NaN),
+          stopLon: matchedStop && Number.isFinite(matchedStop.lon) ? matchedStop.lon : (state.coords ? state.coords.lon : NaN),
+          journeyDetailRef: dep.journeyDetailRef || '',
+        });
+      });
 
       const details = document.createElement('div');
       details.className = 'departure-details';
@@ -1324,6 +1352,7 @@
 
     mapState.instance = map;
     mapState.canvasRenderer = window.L.canvas({ padding: 0.5, tolerance: 12 });
+    mapState.routeGroup = window.L.featureGroup().addTo(map);
     mapState.overlayGroup = window.L.featureGroup().addTo(map);
     updateMapTiles();
 
@@ -1362,6 +1391,24 @@
     return true;
   }
 
+  function findStopForDeparture(dep) {
+    if (!dep) return null;
+    for (const stop of state.stops) {
+      if (dep.id && String(dep.id).startsWith(`${stop.id}-`)) {
+        return stop;
+      }
+    }
+    for (const stop of state.stops) {
+      if (stop.name === dep.stopName && stop.dist === dep.stopDist) {
+        return stop;
+      }
+    }
+    if (mapState.ntSelectedStop) {
+      return mapState.ntSelectedStop;
+    }
+    return state.stops[0] || null;
+  }
+
   function getDeparturesForStop(stop, allDepartures) {
     const prefix = `${stop.id}-`;
     return allDepartures.filter((dep) => {
@@ -1390,6 +1437,8 @@
     } else if (stopDeps.length === 0) {
       bodyHtml = `<p class="map-popup-empty">Ingen busafgange inden for de næste ${escapeHtml(state.duration)} min.</p>`;
     } else {
+      const stopLatAttr = Number.isFinite(stop.lat) ? stop.lat.toFixed(6) : '';
+      const stopLonAttr = Number.isFinite(stop.lon) ? stop.lon.toFixed(6) : '';
       const rows = stopDeps
         .slice(0, 5)
         .map((dep) => {
@@ -1403,7 +1452,19 @@
           const minsTxt = mins === 0 ? 'Nu' : `${mins} min`;
           return `
             <li class="map-popup-item">
-              <span class="map-popup-badge ${escapeHtml(badgeCls)}">${escapeHtml(dep.line)}</span>
+              <button
+                type="button"
+                class="map-popup-badge ${escapeHtml(badgeCls)} is-route-btn"
+                data-route-line="${escapeHtml(dep.line)}"
+                data-route-category="${escapeHtml(dep.category || '')}"
+                data-route-dir="${escapeHtml(dep.direction || '')}"
+                data-route-stop="${escapeHtml(dep.stopName || stop.name || '')}"
+                data-route-lat="${escapeHtml(stopLatAttr)}"
+                data-route-lon="${escapeHtml(stopLonAttr)}"
+                data-route-jdref="${escapeHtml(dep.journeyDetailRef || '')}"
+                title="Vis hele ruten for linje ${escapeHtml(dep.line)} på kortet"
+                aria-label="Vis hele ruten for bus ${escapeHtml(dep.line)} mod ${escapeHtml(dep.direction)} på kortet"
+              >${escapeHtml(dep.line)}</button>
               <span class="map-popup-dir">mod ${escapeHtml(dep.direction)}</span>
               <span class="map-popup-mins">${escapeHtml(minsTxt)}${escapeHtml(delayTxt)}</span>
             </li>
@@ -1418,6 +1479,536 @@
       : '';
 
     return `${header}${routesHtml}${bodyHtml}${actionHtml}`;
+  }
+
+  // =========================================================================
+  // Bus Route Overlay (GTFS nt-routes.json + API 2.0 journeyDetail + Postpass)
+  // =========================================================================
+
+  function normalizeRouteLineKey(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^(?:bybus|regionalbus|lokalbus|ekspresbus|x-?bus|natbus|telebus|flexbus|servicebus|bus|linje)\s+/i, '')
+      .replace(/\s+/g, ' ')
+      .toUpperCase();
+  }
+
+  function normalizeStopText(raw) {
+    return String(raw || '')
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\b(?:st|station|busterminal|rutebilstation|kommune|aalborg|vej|gade|alle|allé)\b\.?/g, ' ')
+      .replace(/[^a-z0-9æøå]+/g, ' ')
+      .trim();
+  }
+
+  function getRouteStrokeColor(line, category) {
+    const cls = getBusBadgeClass(line, category);
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (cls === 'type-x') return isDark ? '#3b82f6' : '#2563eb';
+    if (cls === 'type-a') return isDark ? '#ef4444' : '#d92d20';
+    if (cls === 'type-s') return isDark ? '#38bdf8' : '#0b6bcb';
+    if (cls === 'type-night') return isDark ? '#a78bfa' : '#7c3aed';
+    if (cls === 'type-regional') return isDark ? '#38bdf8' : '#0284c7';
+    return '#f5b700';
+  }
+
+  function loadStaticNtRoutes() {
+    if (mapState.ntRoutesStatus === 'loaded') {
+      return Promise.resolve(mapState.ntRoutesData);
+    }
+    if (mapState.ntRoutesStatus === 'unavailable') {
+      return Promise.resolve(null);
+    }
+    if (mapState.ntRoutesPromise) {
+      return mapState.ntRoutesPromise;
+    }
+
+    mapState.ntRoutesStatus = 'loading';
+    mapState.ntRoutesPromise = fetch(NT_ROUTES_STATIC_URL)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (!data || typeof data.routes !== 'object' || !data.routes) {
+          throw new Error('Ugyldig rutefil');
+        }
+        mapState.ntRoutesData = data;
+        mapState.ntRoutesStatus = 'loaded';
+        return data;
+      })
+      .catch(() => {
+        mapState.ntRoutesStatus = 'unavailable';
+        return null;
+      })
+      .finally(() => {
+        mapState.ntRoutesPromise = null;
+      });
+
+    return mapState.ntRoutesPromise;
+  }
+
+  async function fetchRouteFromApi2JourneyDetail(journeyDetailRef) {
+    if (state.source !== 'api2' || !state.apiKey || !journeyDetailRef) {
+      return null;
+    }
+    try {
+      const params = new URLSearchParams({
+        accessId: state.apiKey,
+        id: journeyDetailRef,
+        poly: '1',
+        format: 'json',
+        lang: 'da',
+      });
+      const res = await fetch(`https://www.rejseplanen.dk/api/journeyDetail?${params.toString()}`);
+      if (!res.ok) return null;
+      const json = await res.json();
+      const rawStops = (json.Stops && json.Stops.Stop) || [];
+      const stopArr = Array.isArray(rawStops) ? rawStops : [rawStops];
+      const stops = stopArr
+        .map((s) => ({
+          lat: Number(s && s.lat),
+          lon: Number(s && s.lon),
+          name: String((s && s.name) || 'Stoppested'),
+        }))
+        .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon));
+
+      if (stops.length < 2) return null;
+
+      let polyline = stops.map((s) => [s.lat, s.lon]);
+      const polyGroup = json.PolylineGroup && json.PolylineGroup.polylineDesc;
+      const firstPoly = Array.isArray(polyGroup) ? polyGroup[0] : polyGroup;
+      if (firstPoly && Array.isArray(firstPoly.crd) && firstPoly.crd.length >= 4) {
+        const pts = [];
+        for (let i = 0; i + 1 < firstPoly.crd.length; i += 2) {
+          const lon = Number(firstPoly.crd[i]);
+          const lat = Number(firstPoly.crd[i + 1]);
+          if (Number.isFinite(lat) && Number.isFinite(lon)) {
+            pts.push([lat, lon]);
+          }
+        }
+        if (pts.length >= 2) polyline = pts;
+      }
+
+      return {
+        headsign: stops[stops.length - 1].name,
+        stops,
+        polyline,
+        source: 'Rejseplanen API 2.0 (Live)',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchRouteFromPostpassLive(lineKey) {
+    if (!lineKey) return null;
+    try {
+      const safeRef = lineKey.replace(/'/g, "''");
+      const sql = `SELECT osm_id, tags->>'ref' AS ref, COALESCE(tags->>'to', tags->>'name', '') AS dest, ST_AsGeoJSON(ST_Simplify(geom, 0.0002), 5) AS geojson FROM postpass_line WHERE osm_type = 'R' AND tags @> '{"route":"bus"}'::jsonb AND UPPER(tags->>'ref') = '${safeRef}' AND geom && ST_MakeEnvelope(${NT_BOUNDS[0][1]}, ${NT_BOUNDS[0][0]}, ${NT_BOUNDS[1][1]}, ${NT_BOUNDS[1][0]}, 4326) LIMIT 12`;
+      const url = `https://postpass.geofabrik.de/api/interpreter?options%5Bgeojson%5D=false&data=${encodeURIComponent(sql)}`;
+      const res = await fetch(url, { method: 'GET' });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const rows = Array.isArray(json.result) ? json.result : [];
+      const variants = [];
+      for (const row of rows) {
+        if (!row || !row.geojson) continue;
+        let geom;
+        try {
+          geom = typeof row.geojson === 'string' ? JSON.parse(row.geojson) : row.geojson;
+        } catch {
+          continue;
+        }
+        let p = null;
+        if (geom.type === 'LineString' && Array.isArray(geom.coordinates) && geom.coordinates.length >= 2) {
+          p = geom.coordinates.map((c) => [Number(c[1]), Number(c[0])]);
+        } else if (geom.type === 'MultiLineString' && Array.isArray(geom.coordinates)) {
+          const segs = geom.coordinates
+            .filter((seg) => Array.isArray(seg) && seg.length >= 2)
+            .map((seg) => seg.map((c) => [Number(c[1]), Number(c[0])]));
+          if (segs.length === 1) p = segs[0];
+          else if (segs.length > 1) p = segs;
+        }
+        if (p) {
+          variants.push({ h: String(row.dest || `Linje ${lineKey}`), s: [], p });
+        }
+      }
+      if (variants.length === 0) return null;
+      return {
+        source: 'OpenStreetMap (Postpass)',
+        stops: [],
+        routes: { [lineKey]: variants },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function flattenPolylinePoints(poly) {
+    if (!Array.isArray(poly) || poly.length === 0) return [];
+    if (Array.isArray(poly[0]) && typeof poly[0][0] === 'number') {
+      return poly;
+    }
+    const pts = [];
+    for (const seg of poly) {
+      if (Array.isArray(seg)) {
+        for (const pt of seg) {
+          if (Array.isArray(pt) && typeof pt[0] === 'number') pts.push(pt);
+        }
+      }
+    }
+    return pts;
+  }
+
+  function findBestRouteVariant(routesData, req) {
+    if (!routesData || !routesData.routes) return null;
+    const lineKey = normalizeRouteLineKey(req.line);
+    let variants = routesData.routes[lineKey];
+    if (!variants) {
+      const matchKey = Object.keys(routesData.routes).find((k) => normalizeRouteLineKey(k) === lineKey);
+      variants = matchKey ? routesData.routes[matchKey] : null;
+    }
+    if (!Array.isArray(variants) || variants.length === 0) return null;
+
+    const allStops = Array.isArray(routesData.stops) ? routesData.stops : [];
+    const normDir = normalizeStopText(req.direction);
+    const dirTokens = normDir ? normDir.split(' ').filter((w) => w.length >= 3) : [];
+    const normStop = normalizeStopText(req.stopName);
+    const hasCoords = Number.isFinite(req.stopLat) && Number.isFinite(req.stopLon);
+
+    let best = null;
+    let bestScore = -Infinity;
+
+    for (const variant of variants) {
+      const stopIndices = Array.isArray(variant.s) ? variant.s : [];
+      const stops = stopIndices
+        .map((idx) => allStops[idx])
+        .filter((row) => Array.isArray(row) && row.length >= 3)
+        .map((row) => ({ lat: Number(row[0]), lon: Number(row[1]), name: String(row[2]) }));
+
+      const polyline = Array.isArray(variant.p) && variant.p.length >= 2
+        ? variant.p
+        : stops.map((s) => [s.lat, s.lon]);
+
+      const flatPts = flattenPolylinePoints(polyline);
+      if (flatPts.length < 2) continue;
+
+      let score = 0;
+      let matchedStopIdx = -1;
+      let minStopDist = Infinity;
+
+      for (let i = 0; i < stops.length; i++) {
+        const s = stops[i];
+        if (hasCoords) {
+          const d = haversineMeters(req.stopLat, req.stopLon, s.lat, s.lon);
+          if (d < minStopDist) {
+            minStopDist = d;
+            matchedStopIdx = i;
+          }
+        }
+        if (normStop && normalizeStopText(s.name) === normStop) {
+          if (matchedStopIdx === -1 || minStopDist > 120) {
+            matchedStopIdx = i;
+            minStopDist = Math.min(minStopDist, 60);
+          }
+        }
+      }
+
+      if (minStopDist <= 180) {
+        score += 120;
+      } else if (minStopDist <= 500) {
+        score += 65;
+      } else if (hasCoords && stops.length === 0) {
+        let minLineDist = Infinity;
+        for (const pt of flatPts) {
+          const d = haversineMeters(req.stopLat, req.stopLon, pt[0], pt[1]);
+          if (d < minLineDist) minLineDist = d;
+        }
+        if (minLineDist <= 250) score += 90;
+        else if (minLineDist <= 700) score += 40;
+      }
+
+      const normHead = normalizeStopText(variant.h || '');
+      if (normDir && normHead) {
+        if (normHead === normDir) {
+          score += 95;
+        } else if (normHead.includes(normDir) || normDir.includes(normHead)) {
+          score += 75;
+        } else if (dirTokens.some((tok) => normHead.includes(tok))) {
+          score += 45;
+        }
+      }
+
+      if (matchedStopIdx >= 0 && stops.length > 1) {
+        // Penalize opposite direction where clicked stop is the final terminus
+        if (matchedStopIdx === stops.length - 1) {
+          score -= 70;
+        }
+        // Boost if destination appears AFTER the clicked stop along this variant
+        if (normDir) {
+          const hasDestAfter = stops.slice(matchedStopIdx + 1).some((s) => {
+            const ns = normalizeStopText(s.name);
+            return ns && (ns.includes(normDir) || normDir.includes(ns) || dirTokens.some((tok) => ns.includes(tok)));
+          });
+          if (hasDestAfter) score += 55;
+        }
+      }
+
+      if (Array.isArray(variant.p) && variant.p.length >= 2) {
+        score += 10;
+      }
+      score += Math.min(stops.length, 40) * 0.2;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = {
+          headsign: variant.h || req.direction || (stops.length ? stops[stops.length - 1].name : ''),
+          stops,
+          polyline,
+          matchedStopIdx,
+          source: routesData.source || 'Rejseplanen GTFS',
+        };
+      }
+    }
+
+    return best;
+  }
+
+  function updateRouteBarUI() {
+    if (!dom.mapRouteBar) return;
+    const active = mapState.activeRoute;
+    if (!active) {
+      dom.mapRouteBar.hidden = true;
+      return;
+    }
+
+    dom.mapRouteBar.hidden = false;
+    const badgeCls = getBusBadgeClass(active.line, active.category);
+    if (dom.mapRouteBadge) {
+      dom.mapRouteBadge.className = `map-route-bar-badge ${badgeCls}`;
+      dom.mapRouteBadge.textContent = active.line;
+    }
+
+    if (active.status === 'loading') {
+      if (dom.mapRouteTitle) {
+        dom.mapRouteTitle.textContent = active.direction
+          ? `Henter rute mod ${active.direction}…`
+          : `Henter rute for linje ${active.line}…`;
+      }
+      if (dom.mapRouteMeta) dom.mapRouteMeta.textContent = '';
+      if (dom.btnRouteFit) dom.btnRouteFit.hidden = true;
+      return;
+    }
+
+    if (active.status === 'not_found') {
+      if (dom.mapRouteTitle) {
+        dom.mapRouteTitle.textContent = `Ingen rutelinje fundet for linje ${active.line}`;
+      }
+      if (dom.mapRouteMeta) {
+        dom.mapRouteMeta.textContent = 'Prøv en anden linje eller opdatér senere';
+      }
+      if (dom.btnRouteFit) dom.btnRouteFit.hidden = true;
+      return;
+    }
+
+    const destLabel = active.headsign || active.direction || '';
+    if (dom.mapRouteTitle) {
+      dom.mapRouteTitle.textContent = destLabel ? `mod ${destLabel}` : `Linje ${active.line}`;
+    }
+    if (dom.mapRouteMeta) {
+      const parts = [];
+      if (active.stops && active.stops.length > 0) {
+        parts.push(`${active.stops.length} stoppesteder`);
+      }
+      if (active.source) {
+        parts.push(active.source);
+      }
+      dom.mapRouteMeta.textContent = parts.join(' · ');
+    }
+    if (dom.btnRouteFit) {
+      dom.btnRouteFit.hidden = false;
+    }
+  }
+
+  function clearActiveRoute() {
+    mapState.routeRequestSeq += 1;
+    mapState.activeRoute = null;
+    if (mapState.routeGroup) {
+      mapState.routeGroup.clearLayers();
+    }
+    updateRouteBarUI();
+    if (state.activeTab === 'map' && !mapState.instance) {
+      renderFallbackMap();
+    }
+  }
+
+  function renderActiveRouteOnMap({ fit = false } = {}) {
+    updateRouteBarUI();
+    const L = window.L;
+    const map = mapState.instance;
+    const group = mapState.routeGroup;
+
+    if (!L || !map || !group) {
+      if (state.activeTab === 'map' && !map) {
+        renderFallbackMap();
+      }
+      return;
+    }
+
+    group.clearLayers();
+    const active = mapState.activeRoute;
+    if (!active || active.status !== 'ready' || !active.polyline) {
+      return;
+    }
+
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    const routeColor = getRouteStrokeColor(active.line, active.category);
+    const casingColor = isDark ? '#020617' : '#ffffff';
+
+    // Outer contrast casing + inner colored route line
+    L.polyline(active.polyline, {
+      renderer: mapState.canvasRenderer,
+      color: casingColor,
+      weight: 8,
+      opacity: 0.82,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    }).addTo(group);
+
+    const routeLine = L.polyline(active.polyline, {
+      renderer: mapState.canvasRenderer,
+      color: routeColor,
+      weight: 4.5,
+      opacity: 0.96,
+      lineCap: 'round',
+      lineJoin: 'round',
+      interactive: false,
+    }).addTo(group);
+
+    // Draw ordered stops along the route
+    const stops = active.stops || [];
+    for (let i = 0; i < stops.length; i++) {
+      const s = stops[i];
+      const isEndpoint = i === 0 || i === stops.length - 1;
+      const isOriginStop = i === active.matchedStopIdx;
+      const radius = isOriginStop ? 7.5 : isEndpoint ? 6.5 : 4.5;
+      const marker = L.circleMarker([s.lat, s.lon], {
+        renderer: mapState.canvasRenderer,
+        radius,
+        color: isDark ? '#0f172a' : '#ffffff',
+        weight: isOriginStop || isEndpoint ? 2.5 : 1.8,
+        fillColor: isOriginStop ? '#22c55e' : routeColor,
+        fillOpacity: 1,
+      })
+        .bindTooltip(`${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top', offset: [0, -7] })
+        .addTo(group);
+
+      marker.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        mapState.ntLastStopClickMs = Date.now();
+        state.demoAnchorMs = Date.now();
+        setPosition({
+          lat: s.lat,
+          lon: s.lon,
+          label: s.name,
+          isGps: false,
+        });
+      });
+    }
+
+    if (fit) {
+      const bounds = routeLine.getBounds();
+      if (bounds && bounds.isValid()) {
+        window.requestAnimationFrame(() => {
+          map.invalidateSize();
+          map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+        });
+      }
+    }
+  }
+
+  async function showRouteForDeparture(req) {
+    if (!req || !req.line) return;
+    const seq = ++mapState.routeRequestSeq;
+
+    mapState.activeRoute = {
+      status: 'loading',
+      line: req.line,
+      category: req.category || '',
+      direction: req.direction || '',
+      stopName: req.stopName || '',
+      stops: [],
+      polyline: null,
+      matchedStopIdx: -1,
+      headsign: req.direction || '',
+      source: '',
+    };
+    updateRouteBarUI();
+
+    // Switch to Kort tab if activated from Afgange tab
+    if (state.activeTab !== 'map') {
+      switchTab('map', { fit: false });
+    } else if (mapState.instance) {
+      mapState.instance.closePopup();
+    }
+
+    // 1) Try live Rejseplanen API 2.0 journeyDetail when API 2.0 is active
+    let resolved = await fetchRouteFromApi2JourneyDetail(req.journeyDetailRef);
+    if (seq !== mapState.routeRequestSeq) return;
+
+    // 2) Try pre-built static nt-routes.json (Rejseplanen GTFS)
+    if (!resolved) {
+      const routesData = await loadStaticNtRoutes();
+      if (seq !== mapState.routeRequestSeq) return;
+      if (routesData) {
+        resolved = findBestRouteVariant(routesData, req);
+      }
+    }
+
+    // 3) Fallback to live Geofabrik Postpass query for this line
+    if (!resolved) {
+      const liveData = await fetchRouteFromPostpassLive(normalizeRouteLineKey(req.line));
+      if (seq !== mapState.routeRequestSeq) return;
+      if (liveData) {
+        resolved = findBestRouteVariant(liveData, req);
+      }
+    }
+
+    if (seq !== mapState.routeRequestSeq) return;
+
+    if (!resolved) {
+      mapState.activeRoute = {
+        ...mapState.activeRoute,
+        status: 'not_found',
+      };
+      renderActiveRouteOnMap({ fit: false });
+      return;
+    }
+
+    mapState.activeRoute = {
+      status: 'ready',
+      line: req.line,
+      category: req.category || '',
+      direction: req.direction || '',
+      headsign: resolved.headsign || req.direction || '',
+      stopName: req.stopName || '',
+      stops: resolved.stops || [],
+      polyline: resolved.polyline,
+      matchedStopIdx: Number.isInteger(resolved.matchedStopIdx) ? resolved.matchedStopIdx : -1,
+      source: resolved.source || 'Rejseplanen GTFS',
+    };
+
+    // Wait one frame if map panel just became visible so Leaflet knows container dimensions
+    window.requestAnimationFrame(() => {
+      if (seq !== mapState.routeRequestSeq) return;
+      if (ensureMapInitialized()) {
+        mapState.instance.invalidateSize();
+      }
+      renderActiveRouteOnMap({ fit: true });
+    });
   }
 
   function loadStaticNtStops() {
@@ -1585,7 +2176,7 @@
       loadStaticNtStops();
     }
 
-    if (fit || !mapState.ntHasFittedOverview) {
+    if (fit || (!mapState.ntHasFittedOverview && !mapState.activeRoute)) {
       mapState.ntHasFittedOverview = true;
       map.fitBounds(NT_BOUNDS, { padding: [18, 18] });
     }
@@ -1785,6 +2376,30 @@
 
     dom.stopsMap.innerHTML = '';
 
+    if (mapState.activeRoute && mapState.activeRoute.status === 'ready') {
+      setNtMapStatus('');
+      const active = mapState.activeRoute;
+      const wrap = document.createElement('div');
+      wrap.className = 'fallback-route-wrap';
+
+      const title = document.createElement('p');
+      title.className = 'fallback-nt-title';
+      title.textContent = `Linje ${active.line}${active.headsign ? ` mod ${active.headsign}` : ''} (${active.stops.length} stoppesteder):`;
+
+      const ol = document.createElement('ol');
+      ol.className = 'fallback-route-stops';
+      active.stops.forEach((s, i) => {
+        const li = document.createElement('li');
+        li.className = 'fallback-route-stop' + (i === active.matchedStopIdx ? ' is-current' : '');
+        li.textContent = s.name;
+        ol.append(li);
+      });
+
+      wrap.append(title, ol);
+      dom.stopsMap.append(wrap);
+      return;
+    }
+
     if (isNt) {
       setNtMapStatus('');
       if (dom.mapHint) {
@@ -1948,12 +2563,13 @@
 
     if (isNt) {
       renderNtAreaMap({ fit });
+      renderActiveRouteOnMap({ fit: false });
       return;
     }
 
     setNtMapStatus('');
     if (dom.mapTip) {
-      dom.mapTip.textContent = 'Tryk på et stoppested for næste afgange · Tryk på kortet for at flytte søgepunktet';
+      dom.mapTip.textContent = 'Tryk på et stoppested for afgange · Tryk på et linjenummer for at se hele ruten';
     }
 
     const L = window.L;
@@ -2025,7 +2641,7 @@
     }
 
     const fitKey = `${lat.toFixed(5)},${lon.toFixed(5)},${activeRadius}`;
-    if (fit || mapState.lastFitKey !== fitKey) {
+    if (fit || (mapState.lastFitKey !== fitKey && !mapState.activeRoute)) {
       mapState.lastFitKey = fitKey;
       const bounds = radiusCircle.getBounds();
       for (const stop of state.stops) {
@@ -2043,6 +2659,8 @@
       }
       targetMarker.openPopup();
     }
+
+    renderActiveRouteOnMap({ fit: false });
   }
 
   function switchTab(tabName, options = {}) {
@@ -2070,7 +2688,8 @@
         if (ensureMapInitialized()) {
           mapState.instance.invalidateSize();
         }
-        renderMap({ fit: true, openStopId: options.openStopId || null });
+        const shouldFit = options.fit !== false && !mapState.activeRoute;
+        renderMap({ fit: shouldFit, openStopId: options.openStopId || null });
       });
     }
   }
@@ -2246,8 +2865,35 @@
         renderMap({ fit: true });
       });
     }
+    if (dom.btnRouteFit) {
+      dom.btnRouteFit.addEventListener('click', () => {
+        renderActiveRouteOnMap({ fit: true });
+      });
+    }
+    if (dom.btnRouteClear) {
+      dom.btnRouteClear.addEventListener('click', () => {
+        clearActiveRoute();
+      });
+    }
     if (dom.stopsMap) {
       dom.stopsMap.addEventListener('click', (ev) => {
+        const routeBtn = ev.target && ev.target.closest ? ev.target.closest('[data-route-line]') : null;
+        if (routeBtn) {
+          ev.stopPropagation();
+          mapState.ntLastStopClickMs = Date.now();
+          const latVal = Number(routeBtn.getAttribute('data-route-lat'));
+          const lonVal = Number(routeBtn.getAttribute('data-route-lon'));
+          showRouteForDeparture({
+            line: routeBtn.getAttribute('data-route-line') || '',
+            category: routeBtn.getAttribute('data-route-category') || '',
+            direction: routeBtn.getAttribute('data-route-dir') || '',
+            stopName: routeBtn.getAttribute('data-route-stop') || '',
+            stopLat: Number.isFinite(latVal) ? latVal : (state.coords ? state.coords.lat : NaN),
+            stopLon: Number.isFinite(lonVal) ? lonVal : (state.coords ? state.coords.lon : NaN),
+            journeyDetailRef: routeBtn.getAttribute('data-route-jdref') || '',
+          });
+          return;
+        }
         const target = ev.target && ev.target.closest ? ev.target.closest('[data-open-departures]') : null;
         if (target) {
           ev.stopPropagation();
