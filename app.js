@@ -1116,6 +1116,9 @@
           stopLat: matchedStop && Number.isFinite(matchedStop.lat) ? matchedStop.lat : (state.coords ? state.coords.lat : NaN),
           stopLon: matchedStop && Number.isFinite(matchedStop.lon) ? matchedStop.lon : (state.coords ? state.coords.lon : NaN),
           journeyDetailRef: dep.journeyDetailRef || '',
+          effectiveMs: Number.isFinite(dep.effectiveMs) ? dep.effectiveMs : null,
+          scheduledMs: Number.isFinite(dep.scheduledMs) ? dep.scheduledMs : null,
+          delayMin: Number.isFinite(dep.delayMin) ? dep.delayMin : 0,
         });
       });
 
@@ -1462,6 +1465,9 @@
                 data-route-lat="${escapeHtml(stopLatAttr)}"
                 data-route-lon="${escapeHtml(stopLonAttr)}"
                 data-route-jdref="${escapeHtml(dep.journeyDetailRef || '')}"
+                data-route-effms="${escapeHtml(Number.isFinite(dep.effectiveMs) ? dep.effectiveMs : '')}"
+                data-route-schedms="${escapeHtml(Number.isFinite(dep.scheduledMs) ? dep.scheduledMs : '')}"
+                data-route-delay="${escapeHtml(Number.isFinite(dep.delayMin) ? dep.delayMin : 0)}"
                 title="Vis hele ruten for linje ${escapeHtml(dep.line)} på kortet"
                 aria-label="Vis hele ruten for bus ${escapeHtml(dep.line)} mod ${escapeHtml(dep.direction)} på kortet"
               >${escapeHtml(dep.line)}</button>
@@ -1549,7 +1555,7 @@
     return mapState.ntRoutesPromise;
   }
 
-  async function fetchRouteFromApi2JourneyDetail(journeyDetailRef) {
+  async function fetchRouteFromApi2JourneyDetail(journeyDetailRef, req = {}) {
     if (state.source !== 'api2' || !state.apiKey || !journeyDetailRef) {
       return null;
     }
@@ -1567,14 +1573,45 @@
       const rawStops = (json.Stops && json.Stops.Stop) || [];
       const stopArr = Array.isArray(rawStops) ? rawStops : [rawStops];
       const stops = stopArr
-        .map((s) => ({
-          lat: Number(s && s.lat),
-          lon: Number(s && s.lon),
-          name: String((s && s.name) || 'Stoppested'),
-        }))
-        .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon));
+        .map((s) => {
+          if (!s) return null;
+          const lat = Number(s.lat);
+          const lon = Number(s.lon);
+          if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+          const schedMs =
+            parseApi2DateTimeMs(s.depDate || s.arrDate, s.depTime || s.arrTime) ||
+            parseApi2DateTimeMs(s.arrDate || s.depDate, s.arrTime || s.depTime);
+          const rtMs =
+            parseApi2DateTimeMs(s.rtDepDate || s.rtArrDate || s.depDate || s.arrDate, s.rtDepTime || s.rtArrTime) ||
+            parseApi2DateTimeMs(s.rtArrDate || s.rtDepDate || s.arrDate || s.depDate, s.rtArrTime || s.rtDepTime);
+          const effMs = rtMs || schedMs || null;
+          const delayMin = schedMs && rtMs ? Math.round((rtMs - schedMs) / 60_000) : 0;
+          return {
+            lat,
+            lon,
+            name: String(s.name || 'Stoppested'),
+            scheduledMs: schedMs || effMs,
+            effectiveMs: effMs,
+            delayMin,
+            isLiveTime: Boolean(effMs),
+          };
+        })
+        .filter(Boolean);
 
       if (stops.length < 2) return null;
+
+      let matchedStopIdx = -1;
+      if (Number.isFinite(req.stopLat) && Number.isFinite(req.stopLon)) {
+        let bestDist = Infinity;
+        for (let i = 0; i < stops.length; i++) {
+          const d = haversineMeters(req.stopLat, req.stopLon, stops[i].lat, stops[i].lon);
+          if (d < bestDist) {
+            bestDist = d;
+            matchedStopIdx = i;
+          }
+        }
+        if (bestDist > 300) matchedStopIdx = -1;
+      }
 
       let polyline = stops.map((s) => [s.lat, s.lon]);
       const polyGroup = json.PolylineGroup && json.PolylineGroup.polylineDesc;
@@ -1595,6 +1632,7 @@
         headsign: stops[stops.length - 1].name,
         stops,
         polyline,
+        matchedStopIdx,
         source: 'Rejseplanen API 2.0 (Live)',
       };
     } catch {
@@ -1683,10 +1721,19 @@
 
     for (const variant of variants) {
       const stopIndices = Array.isArray(variant.s) ? variant.s : [];
-      const stops = stopIndices
-        .map((idx) => allStops[idx])
-        .filter((row) => Array.isArray(row) && row.length >= 3)
-        .map((row) => ({ lat: Number(row[0]), lon: Number(row[1]), name: String(row[2]) }));
+      const stopOffsets = Array.isArray(variant.t) ? variant.t : [];
+      const stops = [];
+      for (let i = 0; i < stopIndices.length; i++) {
+        const row = allStops[stopIndices[i]];
+        if (!Array.isArray(row) || row.length < 3) continue;
+        const offsetVal = Number(stopOffsets[i]);
+        stops.push({
+          lat: Number(row[0]),
+          lon: Number(row[1]),
+          name: String(row[2]),
+          offsetMin: Number.isFinite(offsetVal) ? offsetVal : null,
+        });
+      }
 
       const polyline = Array.isArray(variant.p) && variant.p.length >= 2
         ? variant.p
@@ -1819,6 +1866,10 @@
     }
     if (dom.mapRouteMeta) {
       const parts = [];
+      if (Number.isFinite(active.effectiveMs)) {
+        const delayTxt = active.delayMin > 0 ? ` (+${active.delayMin} min)` : '';
+        parts.push(`Tur kl. ${formatHHMM(new Date(active.effectiveMs))}${delayTxt}`);
+      }
       if (active.stops && active.stops.length > 0) {
         parts.push(`${active.stops.length} stoppesteder`);
       }
@@ -1830,6 +1881,149 @@
     if (dom.btnRouteFit) {
       dom.btnRouteFit.hidden = false;
     }
+  }
+
+  function computeRouteStopTiming(active, stop, idx) {
+    if (!active || !stop) return null;
+
+    // 1) Exact live per-stop time from Rejseplanen API 2.0 journeyDetail
+    if (Number.isFinite(stop.effectiveMs)) {
+      const estMs = stop.effectiveMs;
+      const schedMs = Number.isFinite(stop.scheduledMs) ? stop.scheduledMs : estMs;
+      const delayMin = Number.isFinite(stop.delayMin) ? stop.delayMin : 0;
+      const originStop = active.matchedStopIdx >= 0 ? active.stops[active.matchedStopIdx] : null;
+      const deltaFromOriginMin =
+        originStop && Number.isFinite(originStop.effectiveMs)
+          ? Math.round((estMs - originStop.effectiveMs) / 60_000)
+          : null;
+      return {
+        estMs,
+        schedMs,
+        delayMin,
+        deltaFromOriginMin,
+        isLive: Boolean(stop.isLiveTime),
+      };
+    }
+
+    // 2) GTFS per-stop travel time offset anchored to the selected departure
+    if (Number.isFinite(stop.offsetMin)) {
+      const originStop = active.matchedStopIdx >= 0 ? active.stops[active.matchedStopIdx] : null;
+      if (Number.isFinite(active.effectiveMs) && originStop && Number.isFinite(originStop.offsetMin)) {
+        const deltaFromOriginMin = stop.offsetMin - originStop.offsetMin;
+        const estMs = active.effectiveMs + deltaFromOriginMin * 60_000;
+        const baseSched = Number.isFinite(active.scheduledMs) ? active.scheduledMs : active.effectiveMs;
+        const schedMs = baseSched + deltaFromOriginMin * 60_000;
+        return {
+          estMs,
+          schedMs,
+          delayMin: Number.isFinite(active.delayMin) ? active.delayMin : 0,
+          deltaFromOriginMin,
+          isLive: false,
+        };
+      }
+      return {
+        estMs: null,
+        schedMs: null,
+        delayMin: 0,
+        deltaFromOriginMin: null,
+        offsetFromStartMin: stop.offsetMin,
+        isLive: false,
+      };
+    }
+
+    return null;
+  }
+
+  function buildRouteStopPopupHtml(active, stop, idx) {
+    const total = (active.stops && active.stops.length) || 0;
+    const isOrigin = idx === active.matchedStopIdx;
+    const isFirst = idx === 0;
+    const isLast = total > 0 && idx === total - 1;
+
+    const roleTag = isOrigin
+      ? 'Dit stop'
+      : isLast
+        ? 'Endestation'
+        : isFirst
+          ? 'Start'
+          : `Stop ${idx + 1}/${total}`;
+
+    const badgeCls = getBusBadgeClass(active.line, active.category);
+    const destTxt = active.headsign || active.direction || '';
+    const timing = computeRouteStopTiming(active, stop, idx);
+
+    let timingHtml = '<p class="map-popup-empty">Ingen køretid tilgængelig for dette stop.</p>';
+    if (timing && Number.isFinite(timing.estMs)) {
+      const clockStr = formatHHMM(new Date(timing.estMs));
+      const nowMs = Date.now();
+      const minsFromNow = Math.round((timing.estMs - nowMs) / 60_000);
+
+      let relTxt;
+      let relCls = '';
+      if (minsFromNow < -1) {
+        relTxt = `Passeret for ${Math.abs(minsFromNow)} min siden`;
+        relCls = ' is-past';
+      } else if (minsFromNow <= 0) {
+        relTxt = 'Nu';
+        relCls = ' is-now';
+      } else {
+        relTxt = `om ${minsFromNow} min`;
+      }
+
+      const subParts = [];
+      if (isOrigin) {
+        subParts.push('Valgt afgang');
+      } else if (Number.isFinite(timing.deltaFromOriginMin)) {
+        if (timing.deltaFromOriginMin > 0) {
+          subParts.push(`+${timing.deltaFromOriginMin} min fra dit stop`);
+        } else if (timing.deltaFromOriginMin < 0) {
+          subParts.push(`${Math.abs(timing.deltaFromOriginMin)} min før dit stop`);
+        } else {
+          subParts.push('Samme minut som dit stop');
+        }
+      }
+
+      if (timing.delayMin > 0 && Number.isFinite(timing.schedMs)) {
+        subParts.push(`inkl. +${timing.delayMin} min (planlagt kl. ${formatHHMM(new Date(timing.schedMs))})`);
+      }
+
+      const timeLabel = isLast ? 'Forventet ankomst' : minsFromNow < -1 ? 'Passerede ca.' : 'Forventet tid';
+      timingHtml = `
+        <div class="route-stop-time-box">
+          <div class="route-stop-time-main">
+            <span class="route-stop-time-label">${escapeHtml(timeLabel)}</span>
+            <strong class="route-stop-time-clock">kl. ${escapeHtml(clockStr)}</strong>
+            <span class="route-stop-time-rel${relCls}">${escapeHtml(relTxt)}</span>
+          </div>
+          ${subParts.length ? `<p class="route-stop-time-sub">${escapeHtml(subParts.join(' · '))}</p>` : ''}
+        </div>
+      `;
+    } else if (timing && Number.isFinite(timing.offsetFromStartMin)) {
+      timingHtml = `
+        <div class="route-stop-time-box">
+          <p class="route-stop-time-sub">Ca. +${escapeHtml(timing.offsetFromStartMin)} min fra startstoppested</p>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="map-popup-header">
+        <span class="map-popup-title">${idx + 1}. ${escapeHtml(stop.name)}</span>
+        <span class="route-stop-role${isOrigin ? ' is-origin' : ''}">${escapeHtml(roleTag)}</span>
+      </div>
+      <div class="route-stop-line-row">
+        <span class="map-popup-badge ${escapeHtml(badgeCls)}">${escapeHtml(active.line)}</span>
+        <span class="map-popup-dir">${destTxt ? `mod ${escapeHtml(destTxt)}` : `Linje ${escapeHtml(active.line)}`}</span>
+      </div>
+      ${timingHtml}
+      <button
+        type="button"
+        class="map-popup-action"
+        data-search-stop-lat="${escapeHtml(stop.lat.toFixed(6))}"
+        data-search-stop-lon="${escapeHtml(stop.lon.toFixed(6))}"
+        data-search-stop-name="${escapeHtml(stop.name)}"
+      >Søg alle busser her</button>
+    `;
   }
 
   function clearActiveRoute() {
@@ -1856,6 +2050,14 @@
       }
       return;
     }
+
+    // Preserve currently open route-stop popup across 10s countdown re-renders
+    let openRouteStopIdx = -1;
+    group.eachLayer((layer) => {
+      if (typeof layer._routeStopIdx === 'number' && layer.isPopupOpen && layer.isPopupOpen()) {
+        openRouteStopIdx = layer._routeStopIdx;
+      }
+    });
 
     group.clearLayers();
     const active = mapState.activeRoute;
@@ -1888,13 +2090,18 @@
       interactive: false,
     }).addTo(group);
 
-    // Draw ordered stops along the route
+    // Draw ordered stops along the route with clickable trip-time popups
     const stops = active.stops || [];
+    let markerToReopen = null;
+
     for (let i = 0; i < stops.length; i++) {
       const s = stops[i];
       const isEndpoint = i === 0 || i === stops.length - 1;
       const isOriginStop = i === active.matchedStopIdx;
-      const radius = isOriginStop ? 7.5 : isEndpoint ? 6.5 : 4.5;
+      const radius = isOriginStop ? 8 : isEndpoint ? 7 : 5.5;
+      const timing = computeRouteStopTiming(active, s, i);
+      const tooltipClock = timing && Number.isFinite(timing.estMs) ? ` · kl. ${formatHHMM(new Date(timing.estMs))}` : '';
+
       const marker = L.circleMarker([s.lat, s.lon], {
         renderer: mapState.canvasRenderer,
         radius,
@@ -1903,20 +2110,25 @@
         fillColor: isOriginStop ? '#22c55e' : routeColor,
         fillOpacity: 1,
       })
-        .bindTooltip(`${i + 1}. ${escapeHtml(s.name)}`, { direction: 'top', offset: [0, -7] })
+        .bindTooltip(`${i + 1}. ${escapeHtml(s.name)}${escapeHtml(tooltipClock)}`, { direction: 'top', offset: [0, -8] })
+        .bindPopup(() => buildRouteStopPopupHtml(active, s, i), { maxWidth: 290 })
         .addTo(group);
 
+      marker._routeStopIdx = i;
       marker.on('click', (ev) => {
         L.DomEvent.stopPropagation(ev);
         mapState.ntLastStopClickMs = Date.now();
-        state.demoAnchorMs = Date.now();
-        setPosition({
-          lat: s.lat,
-          lon: s.lon,
-          label: s.name,
-          isGps: false,
-        });
+        marker.setPopupContent(buildRouteStopPopupHtml(active, s, i));
+        marker.openPopup();
       });
+
+      if (i === openRouteStopIdx) {
+        markerToReopen = marker;
+      }
+    }
+
+    if (markerToReopen && !fit) {
+      markerToReopen.openPopup();
     }
 
     if (fit) {
@@ -1940,6 +2152,9 @@
       category: req.category || '',
       direction: req.direction || '',
       stopName: req.stopName || '',
+      effectiveMs: Number.isFinite(req.effectiveMs) ? req.effectiveMs : null,
+      scheduledMs: Number.isFinite(req.scheduledMs) ? req.scheduledMs : null,
+      delayMin: Number.isFinite(req.delayMin) ? req.delayMin : 0,
       stops: [],
       polyline: null,
       matchedStopIdx: -1,
@@ -1956,7 +2171,7 @@
     }
 
     // 1) Try live Rejseplanen API 2.0 journeyDetail when API 2.0 is active
-    let resolved = await fetchRouteFromApi2JourneyDetail(req.journeyDetailRef);
+    let resolved = await fetchRouteFromApi2JourneyDetail(req.journeyDetailRef, req);
     if (seq !== mapState.routeRequestSeq) return;
 
     // 2) Try pre-built static nt-routes.json (Rejseplanen GTFS)
@@ -1995,6 +2210,9 @@
       direction: req.direction || '',
       headsign: resolved.headsign || req.direction || '',
       stopName: req.stopName || '',
+      effectiveMs: Number.isFinite(req.effectiveMs) ? req.effectiveMs : null,
+      scheduledMs: Number.isFinite(req.scheduledMs) ? req.scheduledMs : null,
+      delayMin: Number.isFinite(req.delayMin) ? req.delayMin : 0,
       stops: resolved.stops || [],
       polyline: resolved.polyline,
       matchedStopIdx: Number.isInteger(resolved.matchedStopIdx) ? resolved.matchedStopIdx : -1,
@@ -2391,7 +2609,9 @@
       active.stops.forEach((s, i) => {
         const li = document.createElement('li');
         li.className = 'fallback-route-stop' + (i === active.matchedStopIdx ? ' is-current' : '');
-        li.textContent = s.name;
+        const timing = computeRouteStopTiming(active, s, i);
+        const clockTxt = timing && Number.isFinite(timing.estMs) ? ` — kl. ${formatHHMM(new Date(timing.estMs))}` : '';
+        li.textContent = `${s.name}${clockTxt}`;
         ol.append(li);
       });
 
@@ -2883,6 +3103,11 @@
           mapState.ntLastStopClickMs = Date.now();
           const latVal = Number(routeBtn.getAttribute('data-route-lat'));
           const lonVal = Number(routeBtn.getAttribute('data-route-lon'));
+          const effRaw = routeBtn.getAttribute('data-route-effms');
+          const schedRaw = routeBtn.getAttribute('data-route-schedms');
+          const delayVal = Number(routeBtn.getAttribute('data-route-delay'));
+          const effMs = effRaw ? Number(effRaw) : NaN;
+          const schedMs = schedRaw ? Number(schedRaw) : NaN;
           showRouteForDeparture({
             line: routeBtn.getAttribute('data-route-line') || '',
             category: routeBtn.getAttribute('data-route-category') || '',
@@ -2891,7 +3116,31 @@
             stopLat: Number.isFinite(latVal) ? latVal : (state.coords ? state.coords.lat : NaN),
             stopLon: Number.isFinite(lonVal) ? lonVal : (state.coords ? state.coords.lon : NaN),
             journeyDetailRef: routeBtn.getAttribute('data-route-jdref') || '',
+            effectiveMs: Number.isFinite(effMs) ? effMs : null,
+            scheduledMs: Number.isFinite(schedMs) ? schedMs : null,
+            delayMin: Number.isFinite(delayVal) ? delayVal : 0,
           });
+          return;
+        }
+        const searchStopBtn = ev.target && ev.target.closest ? ev.target.closest('[data-search-stop-lat]') : null;
+        if (searchStopBtn) {
+          ev.stopPropagation();
+          mapState.ntLastStopClickMs = Date.now();
+          const latVal = Number(searchStopBtn.getAttribute('data-search-stop-lat'));
+          const lonVal = Number(searchStopBtn.getAttribute('data-search-stop-lon'));
+          const stopName = searchStopBtn.getAttribute('data-search-stop-name') || 'Valgt stoppested';
+          if (Number.isFinite(latVal) && Number.isFinite(lonVal)) {
+            if (mapState.instance) {
+              mapState.instance.closePopup();
+            }
+            state.demoAnchorMs = Date.now();
+            setPosition({
+              lat: latVal,
+              lon: lonVal,
+              label: stopName,
+              isGps: false,
+            });
+          }
           return;
         }
         const target = ev.target && ev.target.closest ? ev.target.closest('[data-open-departures]') : null;
