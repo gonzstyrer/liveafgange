@@ -317,16 +317,31 @@
             </button>
           </div>
 
+          <div class="map-route-bar" id="map-route-bar" hidden role="region" aria-label="Aktiv busrute på kortet">
+            <div class="map-route-bar-info">
+              <span class="map-route-bar-badge" id="map-route-badge"></span>
+              <div class="map-route-bar-text">
+                <strong id="map-route-title">Busrute</strong>
+                <span id="map-route-meta"></span>
+              </div>
+            </div>
+            <div class="map-route-bar-actions">
+              <button type="button" class="btn-secondary btn-compact" id="btn-route-fit" title="Zoom så hele ruten kan ses">Vis hele</button>
+              <button type="button" class="btn-secondary btn-compact" id="btn-route-clear" aria-label="Skjul rute">✕ Skjul</button>
+            </div>
+          </div>
+
           <div class="map-stage">
             <div class="map-nt-status" id="map-nt-status" hidden role="status" aria-live="polite"></div>
             <div id="stops-map" class="stops-map" role="application" aria-label="Interaktivt kort over busstoppesteder"></div>
           </div>
 
           <div class="map-footer">
-            <p class="map-tip" id="map-tip">Tryk på et stoppested for næste afgange · Tryk på kortet for at flytte søgepunktet</p>
+            <p class="map-tip" id="map-tip">Tryk på et stoppested for næste afgange · Tryk på et linjenummer for at se ruten</p>
             <div class="map-legend" aria-label="Signaturforklaring">
               <span class="legend-item"><span class="legend-dot is-user" aria-hidden="true"></span>Søgepunkt</span>
               <span class="legend-item"><span class="legend-dot is-stop" aria-hidden="true"></span>Stoppested</span>
+              <span class="legend-item"><span class="legend-line is-route" aria-hidden="true"></span>Busrute</span>
             </div>
           </div>
         </div>
