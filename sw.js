@@ -1,13 +1,13 @@
 'use strict';
 
-const CACHE_NAME = 'busafgange-shell-v2';
+const CACHE_NAME = 'busafgange-shell-v3';
 const DATA_CACHE_NAME = 'busafgange-data-v1';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=20261218',
-  './app.js?v=20261218',
-  './map.js?v=20261218',
+  './styles.css?v=20261218-2',
+  './app.js?v=20261218-2',
+  './map.js?v=20261218-2',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

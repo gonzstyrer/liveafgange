@@ -17,7 +17,7 @@ const TICK_INTERVAL_MS = 10_000;
 const AUTO_REFRESH_MS = 60_000;
 const STALE_AFTER_RESUME_MS = 30_000;
 const FETCH_TIMEOUT_MS = 15_000;
-const MAP_MODULE_URL = './map.js?v=20261218';
+const MAP_MODULE_URL = './map.js?v=20261218-2';
 
 const STORAGE_KEYS = {
   theme: 'afgange_theme',
@@ -1088,6 +1088,9 @@ async function refreshDepartures({ userInitiated = false } = {}) {
 
     state.stops = (result.stops || []).filter((s) => s.dist <= getEffectiveRadius());
     state.departures = result.departures || [];
+    if (mapController && typeof mapController.syncActiveRouteRealtime === 'function') {
+      mapController.syncActiveRouteRealtime();
+    }
     state.lastFetchedAt = new Date();
     state.isLoading = false;
     dom.lastUpdated.textContent = `Opdateret kl. ${formatClock(state.lastFetchedAt)}`;
@@ -1801,6 +1804,7 @@ function bindEvents() {
   if (dom.btnRouteClear) {
     dom.btnRouteClear.addEventListener('click', () => {
       if (mapController) mapController.clearActiveRoute();
+      switchTab('departures');
     });
   }
 
@@ -1954,6 +1958,8 @@ function startTimers() {
   setInterval(() => {
     if (!document.hidden && state.departures.length > 0) {
       renderBoard({ isTick: true });
+    } else if (!document.hidden && state.activeTab === 'map' && mapController && mapController.hasActiveRoute()) {
+      mapController.refreshCountdownInOpenPopup();
     }
   }, TICK_INTERVAL_MS);
 
@@ -1969,6 +1975,8 @@ function startTimers() {
     dom.headerClock.textContent = formatClock(new Date());
     if (state.departures.length > 0) {
       renderBoard({ isTick: true });
+    } else if (state.activeTab === 'map' && mapController && mapController.hasActiveRoute()) {
+      mapController.refreshCountdownInOpenPopup();
     }
     const ageMs = state.lastFetchedAt ? Date.now() - state.lastFetchedAt.getTime() : Infinity;
     if (state.coords && !state.isLoading && ageMs > STALE_AFTER_RESUME_MS) {
