@@ -3,6 +3,8 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
+const crypto = require('node:crypto');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -41,6 +43,37 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
+
+const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.json', '.webmanifest', '.svg']);
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'geolocation=(self)',
+  'X-Frame-Options': 'SAMEORIGIN',
+};
+
+// Cached Intl.DateTimeFormat instances (avoid per-departure formatter construction)
+const cphOffsetFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Copenhagen',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+});
+
+const cphApi2Formatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Copenhagen',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
 
 function loadEnvFile() {
   const envPath = path.join(__dirname, '.env');
@@ -81,16 +114,7 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
  * Computes Europe/Copenhagen UTC offset in ms for a given instant.
  */
 function getCopenhagenOffsetMs(utcMs) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Copenhagen',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  }).formatToParts(new Date(utcMs));
+  const parts = cphOffsetFormatter.formatToParts(new Date(utcMs));
 
   const map = Object.fromEntries(parts.map((p) => [p.type, Number(p.value)]));
   const asCphUtcMs = Date.UTC(
@@ -150,15 +174,7 @@ function parseApi2DateTimeMs(dateStr, timeStr) {
 }
 
 function formatCopenhagenApi2DateTime(utcMs) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Copenhagen',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(new Date(utcMs));
+  const parts = cphApi2Formatter.formatToParts(new Date(utcMs));
   const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
   return {
     date: `${map.year}-${map.month}-${map.day}`,
@@ -508,6 +524,7 @@ async function fetchApi2Departures(lat, lon, radius, duration, apiKey) {
             effectiveMs,
             delayMin,
             cancelled: Boolean(dep.cancelled),
+            journeyDetailRef: dep.JourneyDetailRef?.ref || '',
           };
         })
         .filter((dep) => {
@@ -529,6 +546,7 @@ async function fetchApi2Departures(lat, lon, radius, duration, apiKey) {
 function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
@@ -575,13 +593,14 @@ async function handleDeparturesApi(req, res, searchParams) {
   }
 }
 
-function serveStaticFile(req, res, pathname) {
+function serveStaticFile(req, res, url) {
+  const pathname = url.pathname;
   const target = pathname === '/' ? '/index.html' : pathname;
   const resolved = path.resolve(PUBLIC_DIR, `.${target}`);
 
   // Prevent directory traversal outside PUBLIC_DIR
   if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== path.join(PUBLIC_DIR, 'index.html')) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(403, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
   }
@@ -589,22 +608,65 @@ function serveStaticFile(req, res, pathname) {
   // Never serve sensitive files
   const basename = path.basename(resolved);
   if (basename.startsWith('.') || basename === 'server.js' || basename === 'package.json') {
-    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not Found');
     return;
   }
 
   fs.readFile(resolved, (err, data) => {
     if (err) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
       return;
     }
+
     const ext = path.extname(resolved).toLowerCase();
-    res.writeHead(200, {
+    const etag = `W/"${crypto.createHash('sha1').update(data).digest('base64url').slice(0, 16)}"`;
+    const cacheControl = url.searchParams.has('v')
+      ? 'public, max-age=31536000, immutable'
+      : 'no-cache';
+
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, {
+        ...SECURITY_HEADERS,
+        ETag: etag,
+        'Cache-Control': cacheControl,
+      });
+      res.end();
+      return;
+    }
+
+    const headers = {
+      ...SECURITY_HEADERS,
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-    });
+      'Cache-Control': cacheControl,
+      ETag: etag,
+      Vary: 'Accept-Encoding',
+    };
+
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    const shouldGzip = COMPRESSIBLE_EXTS.has(ext) && data.length >= 1024 && /\bgzip\b/i.test(acceptEncoding);
+
+    if (req.method === 'HEAD') {
+      res.writeHead(200, headers);
+      res.end();
+      return;
+    }
+
+    if (shouldGzip) {
+      zlib.gzip(data, (zipErr, compressed) => {
+        if (zipErr) {
+          res.writeHead(200, headers);
+          res.end(data);
+          return;
+        }
+        res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
+        res.end(compressed);
+      });
+      return;
+    }
+
+    res.writeHead(200, headers);
     res.end(data);
   });
 }
@@ -625,10 +687,10 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'GET' || req.method === 'HEAD') {
-    return serveStaticFile(req, res, url.pathname);
+    return serveStaticFile(req, res, url);
   }
 
-  res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.writeHead(405, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('Method Not Allowed');
 });
 
