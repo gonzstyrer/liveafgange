@@ -177,6 +177,7 @@ export function createMapController(ctx) {
     ntRoutesPromise: null,
     ntRoutesData: null,
     activeRoute: null,
+    busMarker: null,
     routeRequestSeq: 0,
     ntSelectedStop: null,
     ntLastStopClickMs: 0,
@@ -722,17 +723,259 @@ export function createMapController(ctx) {
         const delayTxt = active.delayMin > 0 ? ` (+${active.delayMin} min)` : '';
         parts.push(`Tur kl. ${formatHHMM(new Date(active.effectiveMs))}${delayTxt}`);
       }
-      if (active.stops && active.stops.length > 0) {
-        parts.push(`${active.stops.length} stoppesteder`);
+      const busPos = computeEstimatedBusPosition(active);
+      if (busPos) {
+        if (busPos.status === 'en_route') {
+          parts.push(`Bus mod ${busPos.nextStop.name}`);
+        } else if (busPos.status === 'waiting') {
+          parts.push(
+            busPos.minsUntilStart > 0
+              ? `Afgår om ${busPos.minsUntilStart} min`
+              : 'Klar til afgang'
+          );
+        } else if (busPos.status === 'arrived') {
+          parts.push('Ved endestation');
+        }
       }
-      if (active.source) {
-        parts.push(active.source);
+      if (active.stops && active.stops.length > 0) {
+        parts.push(`${active.stops.length} stop`);
       }
       dom.mapRouteMeta.textContent = parts.join(' · ');
     }
     if (dom.btnRouteFit) {
       dom.btnRouteFit.hidden = false;
     }
+  }
+
+  function syncActiveRouteRealtime() {
+    const active = mapState.activeRoute;
+    if (!active || active.status !== 'ready' || !Number.isFinite(active.scheduledMs)) return;
+    const normLine = normalizeRouteLineKey(active.line);
+    const normDir = normalizeStopText(active.direction || active.headsign);
+    for (const dep of state.departures) {
+      if (!dep || !Number.isFinite(dep.scheduledMs)) continue;
+      if (normalizeRouteLineKey(dep.line) !== normLine) continue;
+      if (Math.abs(dep.scheduledMs - active.scheduledMs) > 180_000) continue;
+      if (normDir && normalizeStopText(dep.direction) !== normDir) continue;
+      if (Number.isFinite(dep.effectiveMs)) {
+        active.effectiveMs = dep.effectiveMs;
+      }
+      if (Number.isFinite(dep.delayMin)) {
+        active.delayMin = dep.delayMin;
+      }
+      break;
+    }
+  }
+
+  function interpolateAlongPolyline(polyPts, fromStop, toStop, frac) {
+    const t = Math.max(0, Math.min(1, frac));
+    const fallback = {
+      lat: fromStop.lat + (toStop.lat - fromStop.lat) * t,
+      lon: fromStop.lon + (toStop.lon - fromStop.lon) * t,
+    };
+    if (!Array.isArray(polyPts) || polyPts.length < 2) return fallback;
+
+    let bestStartIdx = -1;
+    let bestStartDist = Infinity;
+    for (let i = 0; i < polyPts.length; i++) {
+      const d = haversineMeters(fromStop.lat, fromStop.lon, polyPts[i][0], polyPts[i][1]);
+      if (d < bestStartDist) {
+        bestStartDist = d;
+        bestStartIdx = i;
+      }
+    }
+
+    if (bestStartIdx < 0 || bestStartDist > 600) return fallback;
+
+    let bestEndIdx = -1;
+    let bestEndDist = Infinity;
+    for (let i = bestStartIdx; i < polyPts.length; i++) {
+      const d = haversineMeters(toStop.lat, toStop.lon, polyPts[i][0], polyPts[i][1]);
+      if (d < bestEndDist) {
+        bestEndDist = d;
+        bestEndIdx = i;
+      }
+    }
+
+    if (bestEndIdx <= bestStartIdx || bestEndDist > 600) return fallback;
+
+    const segLengths = [];
+    let totalLen = 0;
+    for (let i = bestStartIdx; i < bestEndIdx; i++) {
+      const len = haversineMeters(polyPts[i][0], polyPts[i][1], polyPts[i + 1][0], polyPts[i + 1][1]);
+      segLengths.push(len);
+      totalLen += len;
+    }
+
+    const directDist = haversineMeters(fromStop.lat, fromStop.lon, toStop.lat, toStop.lon);
+    if (totalLen <= 1 || totalLen > Math.max(25_000, directDist * 5 + 2000)) {
+      return fallback;
+    }
+
+    const targetLen = totalLen * t;
+    let acc = 0;
+    for (let k = 0; k < segLengths.length; k++) {
+      const segLen = segLengths[k];
+      if (acc + segLen >= targetLen && segLen > 0) {
+        const localT = (targetLen - acc) / segLen;
+        const p1 = polyPts[bestStartIdx + k];
+        const p2 = polyPts[bestStartIdx + k + 1];
+        return {
+          lat: p1[0] + (p2[0] - p1[0]) * localT,
+          lon: p1[1] + (p2[1] - p1[1]) * localT,
+        };
+      }
+      acc += segLen;
+    }
+
+    const lastPt = polyPts[bestEndIdx];
+    return { lat: lastPt[0], lon: lastPt[1] };
+  }
+
+  function computeEstimatedBusPosition(active, nowMs = Date.now()) {
+    if (!active || active.status !== 'ready' || !Array.isArray(active.stops) || active.stops.length < 2) {
+      return null;
+    }
+
+    const timed = [];
+    for (let i = 0; i < active.stops.length; i++) {
+      const s = active.stops[i];
+      const timing = computeRouteStopTiming(active, s);
+      if (timing && Number.isFinite(timing.estMs)) {
+        timed.push({ idx: i, stop: s, estMs: timing.estMs });
+      }
+    }
+    if (timed.length < 2) return null;
+
+    const first = timed[0];
+    const last = timed[timed.length - 1];
+
+    if (nowMs <= first.estMs) {
+      return {
+        status: 'waiting',
+        lat: first.stop.lat,
+        lon: first.stop.lon,
+        stop: first.stop,
+        startMs: first.estMs,
+        minsUntilStart: Math.max(0, Math.round((first.estMs - nowMs) / 60_000)),
+      };
+    }
+
+    if (nowMs >= last.estMs) {
+      return {
+        status: 'arrived',
+        lat: last.stop.lat,
+        lon: last.stop.lon,
+        stop: last.stop,
+        arrivedMs: last.estMs,
+      };
+    }
+
+    let prevPos = 0;
+    for (let k = 0; k < timed.length - 1; k++) {
+      if (timed[k].estMs <= nowMs) {
+        prevPos = k;
+      } else {
+        break;
+      }
+    }
+
+    let nextPos = prevPos + 1;
+    let startPos = prevPos;
+    while (startPos > 0 && timed[startPos - 1].estMs === timed[prevPos].estMs) {
+      startPos -= 1;
+    }
+    while (nextPos < timed.length - 1 && timed[nextPos].estMs <= timed[startPos].estMs) {
+      nextPos += 1;
+    }
+
+    const tStart = timed[startPos].estMs;
+    const tEnd = timed[nextPos].estMs;
+    const frac = tEnd > tStart ? Math.max(0, Math.min(1, (nowMs - tStart) / (tEnd - tStart))) : 0;
+
+    const polyPts = flattenPolylinePoints(active.polyline);
+    const pt = interpolateAlongPolyline(polyPts, timed[startPos].stop, timed[nextPos].stop, frac);
+
+    return {
+      status: 'en_route',
+      lat: pt.lat,
+      lon: pt.lon,
+      prevStop: timed[prevPos].stop,
+      nextStop: timed[nextPos].stop,
+      nextMs: tEnd,
+      minsToNext: Math.max(0, Math.round((tEnd - nowMs) / 60_000)),
+      frac,
+    };
+  }
+
+  function formatBusTooltipText(active, busPos) {
+    if (busPos.status === 'en_route') {
+      return `Bus ${active.line} · mod ${busPos.nextStop.name}`;
+    }
+    if (busPos.status === 'waiting') {
+      return `Bus ${active.line} · afgår fra ${busPos.stop.name}`;
+    }
+    return `Bus ${active.line} · ved ${busPos.stop.name}`;
+  }
+
+  function buildBusPositionPopupHtml(active, busPos) {
+    const badgeCls = getBusBadgeClass(active.line, active.category);
+    const destTxt = active.headsign || active.direction || '';
+    const delayLine =
+      active.delayMin > 0
+        ? `<p class="route-stop-time-sub">Inkl. +${escapeHtml(active.delayMin)} min live forsinkelse</p>`
+        : '';
+
+    let statusHtml = '';
+    if (busPos.status === 'en_route') {
+      const nextClock = formatHHMM(new Date(busPos.nextMs));
+      const nextRel = busPos.minsToNext <= 0 ? 'nu' : `om ca. ${busPos.minsToNext} min`;
+      statusHtml = `
+        <div class="route-stop-time-box">
+          <div class="route-stop-time-main">
+            <strong class="bus-pos-status">Mellem ${escapeHtml(busPos.prevStop.name)} og ${escapeHtml(busPos.nextStop.name)}</strong>
+          </div>
+          <p class="route-stop-time-sub">Næste stop: ${escapeHtml(busPos.nextStop.name)} (kl. ${escapeHtml(nextClock)}, ${escapeHtml(nextRel)})</p>
+          ${delayLine}
+        </div>
+      `;
+    } else if (busPos.status === 'waiting') {
+      const startClock = formatHHMM(new Date(busPos.startMs));
+      const startRel = busPos.minsUntilStart <= 0 ? 'afgår nu' : `om ${busPos.minsUntilStart} min`;
+      statusHtml = `
+        <div class="route-stop-time-box">
+          <div class="route-stop-time-main">
+            <strong class="bus-pos-status">Venter ved ${escapeHtml(busPos.stop.name)}</strong>
+          </div>
+          <p class="route-stop-time-sub">Afgår kl. ${escapeHtml(startClock)} (${escapeHtml(startRel)})</p>
+          ${delayLine}
+        </div>
+      `;
+    } else {
+      const arrClock = formatHHMM(new Date(busPos.arrivedMs));
+      statusHtml = `
+        <div class="route-stop-time-box">
+          <div class="route-stop-time-main">
+            <strong class="bus-pos-status">Ankommet til ${escapeHtml(busPos.stop.name)}</strong>
+          </div>
+          <p class="route-stop-time-sub">Forventet ankomst kl. ${escapeHtml(arrClock)}</p>
+          ${delayLine}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="map-popup-header">
+        <span class="map-popup-title">Bus ${escapeHtml(active.line)}</span>
+        <span class="route-stop-role is-bus-est">Estimeret (realtid)</span>
+      </div>
+      <div class="route-stop-line-row">
+        <span class="map-popup-badge ${escapeHtml(badgeCls)}">${escapeHtml(active.line)}</span>
+        <span class="map-popup-dir">${destTxt ? `mod ${escapeHtml(destTxt)}` : `Linje ${escapeHtml(active.line)}`}</span>
+      </div>
+      ${statusHtml}
+      <p class="bus-pos-disclaimer">Beregnet langs rutestregen ud fra realtids-afgangstid og køretider (ikke direkte GPS i bussen). Opdateres hvert 10. sek.</p>
+    `;
   }
 
   function computeRouteStopTiming(active, stop) {
@@ -879,6 +1122,7 @@ export function createMapController(ctx) {
   function clearActiveRoute() {
     mapState.routeRequestSeq += 1;
     mapState.activeRoute = null;
+    mapState.busMarker = null;
     if (mapState.routeGroup) {
       mapState.routeGroup.clearLayers();
     }
@@ -902,13 +1146,19 @@ export function createMapController(ctx) {
     }
 
     let openRouteStopIdx = -1;
+    let openBusPopup = false;
     group.eachLayer((layer) => {
-      if (typeof layer._routeStopIdx === 'number' && layer.isPopupOpen && layer.isPopupOpen()) {
-        openRouteStopIdx = layer._routeStopIdx;
+      if (layer.isPopupOpen && layer.isPopupOpen()) {
+        if (typeof layer._routeStopIdx === 'number') {
+          openRouteStopIdx = layer._routeStopIdx;
+        } else if (layer._isBusPositionMarker) {
+          openBusPopup = true;
+        }
       }
     });
 
     group.clearLayers();
+    mapState.busMarker = null;
     const active = mapState.activeRoute;
     if (!active || active.status !== 'ready' || !active.polyline) {
       return;
@@ -972,6 +1222,54 @@ export function createMapController(ctx) {
 
       if (i === openRouteStopIdx) {
         markerToReopen = marker;
+      }
+    }
+
+    // Draw real-time estimated live bus marker directly on the route line
+    const busPos = computeEstimatedBusPosition(active);
+    if (busPos && Number.isFinite(busPos.lat) && Number.isFinite(busPos.lon)) {
+      const badgeCls = getBusBadgeClass(active.line, active.category);
+      const isEnRoute = busPos.status === 'en_route';
+      const busTooltip = formatBusTooltipText(active, busPos);
+      const busSvg =
+        '<svg class="map-bus-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<rect x="4" y="3" width="16" height="14" rx="3"/>' +
+        '<path d="M4 11h16M8 17v2M16 17v2M8 14h.01M16 14h.01"/>' +
+        '</svg>';
+
+      const busIcon = L.divIcon({
+        className: '',
+        html:
+          `<div class="map-bus-marker ${escapeHtml(badgeCls)}${isEnRoute ? ' is-en-route' : ''}">` +
+          (isEnRoute ? '<span class="map-bus-pulse" aria-hidden="true"></span>' : '') +
+          `<span class="map-bus-pill">${busSvg}<span>${escapeHtml(active.line)}</span></span>` +
+          '</div>',
+        iconSize: null,
+        iconAnchor: [26, 15],
+        popupAnchor: [0, -16],
+      });
+
+      const busMarker = L.marker([busPos.lat, busPos.lon], {
+        icon: busIcon,
+        zIndexOffset: 900,
+      })
+        .bindTooltip(escapeHtml(busTooltip), { direction: 'top', offset: [0, -14] })
+        .bindPopup(() => buildBusPositionPopupHtml(active, computeEstimatedBusPosition(active) || busPos), { maxWidth: 300 })
+        .addTo(group);
+
+      busMarker._isBusPositionMarker = true;
+      busMarker._busPosStatus = busPos.status;
+      mapState.busMarker = busMarker;
+      busMarker.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        mapState.ntLastStopClickMs = Date.now();
+        const freshPos = computeEstimatedBusPosition(active) || busPos;
+        busMarker.setPopupContent(buildBusPositionPopupHtml(active, freshPos));
+        busMarker.openPopup();
+      });
+
+      if (openBusPopup && !fit) {
+        markerToReopen = busMarker;
       }
     }
 
@@ -1781,13 +2079,38 @@ export function createMapController(ctx) {
     }
 
     if (mapState.routeGroup && mapState.activeRoute && mapState.activeRoute.status === 'ready') {
+      const active = mapState.activeRoute;
       mapState.routeGroup.eachLayer((layer) => {
         if (typeof layer._routeStopIdx === 'number' && layer.isPopupOpen && layer.isPopupOpen()) {
           layer.setPopupContent(
-            buildRouteStopPopupHtml(mapState.activeRoute, layer._routeStopData, layer._routeStopIdx)
+            buildRouteStopPopupHtml(active, layer._routeStopData, layer._routeStopIdx)
           );
         }
       });
+
+      const freshPos = computeEstimatedBusPosition(active);
+      if (freshPos && Number.isFinite(freshPos.lat) && Number.isFinite(freshPos.lon)) {
+        if (mapState.busMarker && mapState.routeGroup.hasLayer(mapState.busMarker)) {
+          const prevStatus = mapState.busMarker._busPosStatus;
+          if (prevStatus && prevStatus !== freshPos.status) {
+            renderActiveRouteOnMap({ fit: false });
+          } else {
+            mapState.busMarker._busPosStatus = freshPos.status;
+            mapState.busMarker.setLatLng([freshPos.lat, freshPos.lon]);
+            if (typeof mapState.busMarker.setTooltipContent === 'function') {
+              mapState.busMarker.setTooltipContent(escapeHtml(formatBusTooltipText(active, freshPos)));
+            }
+            if (mapState.busMarker.isPopupOpen && mapState.busMarker.isPopupOpen()) {
+              mapState.busMarker.setPopupContent(buildBusPositionPopupHtml(active, freshPos));
+            }
+            updateRouteBarUI();
+          }
+        } else {
+          renderActiveRouteOnMap({ fit: false });
+        }
+      } else if (mapState.busMarker) {
+        renderActiveRouteOnMap({ fit: false });
+      }
     }
   }
 
@@ -1853,6 +2176,7 @@ export function createMapController(ctx) {
     refreshCountdownInOpenPopup,
     showRouteForDeparture,
     clearActiveRoute,
+    syncActiveRouteRealtime,
     recenter() {
       if (isNtAreaMode()) {
         mapState.ntHasFittedOverview = false;
