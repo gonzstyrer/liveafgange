@@ -48,6 +48,156 @@
     { id: 'nt-dronninglund', name: 'Dronninglund', lat: 57.1558, lon: 10.2943 },
   ];
 
+  // Special NT routes listed on ntrejse.dk that are absent from Rejseplanen GTFS
+  const SPECIAL_NT_ROUTES = [
+    {
+      line: 'T1',
+      lineKey: 'T1',
+      sid: 'AA0007',
+      category: 'Teletaxi',
+      area: 'Aalborg',
+      title: 'Diskovej – Vejgaard – Aalborg St. – Hasseris – Mølholmsvej',
+      operatingDays: 'Mandag – lørdag',
+      note: 'Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).',
+      phone: '99 34 11 14',
+      scheduleUrl: 'https://media.ntbus.dk/timetables/1161/Koereplan_T1.pdf',
+      scheduleLabel: 'Køreplan (PDF)',
+      infoUrl: 'https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi',
+      stops: [
+        [57.02074, 9.95164, 'Diskovej (Aalborg)'],
+        [57.02973, 9.94436, 'Sohngårdsholmsvej (Aalborg)'],
+        [57.04025, 9.94906, 'Vejgaard Bymidte (Odinsgade / Aalborg)'],
+        [57.04170, 9.93944, 'Sjællandsgade (Aalborg)'],
+        [57.04251, 9.92596, 'Jyllandsgade (Aalborg)'],
+        [57.04139, 9.91838, 'Aalborg St. (Område C)'],
+        [57.04805, 9.91565, 'Vesterbro (Aalborg)'],
+        [57.05386, 9.90505, 'Dannebrogsgade (Aalborg Vestby)'],
+        [57.05562, 9.89341, 'Vestre Fjordvej (Aalborg)'],
+        [57.03493, 9.88367, 'Hasseris Bymidte (Aalborg)'],
+        [57.03986, 9.87977, 'Svalegårdsvej (Aalborg)'],
+        [57.04763, 9.87031, 'Mølholmsvej (Aalborg)'],
+      ],
+    },
+    {
+      line: 'T2',
+      lineKey: 'T2',
+      sid: 'AA0008',
+      category: 'Teletaxi',
+      area: 'Aalborg',
+      title: 'Lindholm Søpark – Nørresundby Torv – Aalborg St. – Skalborg – City Syd',
+      operatingDays: 'Mandag – lørdag',
+      note: 'Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).',
+      phone: '99 34 11 14',
+      scheduleUrl: 'https://media.ntbus.dk/timetables/1161/Koereplan_T2.pdf',
+      scheduleLabel: 'Køreplan (PDF)',
+      infoUrl: 'https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi',
+      stops: [
+        [57.06778, 9.91105, 'Lindholm Søpark (Nørresundby)'],
+        [57.05788, 9.92237, 'Nørresundby Torv'],
+        [57.04863, 9.92141, 'Nytorv (Aalborg)'],
+        [57.04139, 9.91838, 'Aalborg St. (Område C)'],
+        [57.03465, 9.90494, 'Kornblomstvej (Aalborg)'],
+        [57.02688, 9.90287, 'Revlingbakken (Aalborg)'],
+        [57.01424, 9.88673, 'Skalborg Kirke (Aalborg)'],
+        [57.00935, 9.87941, 'Digtervejen (Skalborg)'],
+        [56.99792, 9.86709, 'City Syd (Aalborg)'],
+      ],
+    },
+    {
+      line: 'T3',
+      lineKey: 'T3',
+      sid: 'AA0009',
+      category: 'Teletaxi',
+      area: 'Aalborg / Nørresundby',
+      title: 'Nørresundby Torv – Nr. Uttrup Torv – Lindholm St. – Lindholm Brygge',
+      operatingDays: 'Mandag – lørdag',
+      note: 'Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).',
+      phone: '99 34 11 14',
+      scheduleUrl: 'https://media.ntbus.dk/timetables/1161/Koereplan_T3.pdf',
+      scheduleLabel: 'Køreplan (PDF)',
+      infoUrl: 'https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi',
+      stops: [
+        [57.05788, 9.92237, 'Nørresundby Torv'],
+        [57.05948, 9.92278, 'Tinghusgade (Nørresundby)'],
+        [57.06002, 9.93205, 'Østergade (Nørresundby)'],
+        [57.05902, 9.93781, 'Engvej (Nørresundby)'],
+        [57.06868, 9.94568, 'Nr. Uttrup Torv (Nørresundby)'],
+        [57.07059, 9.92620, 'Forbindelsesvejen (Nørresundby)'],
+        [57.07252, 9.92112, 'Strubjerg (Nørresundby)'],
+        [57.06674, 9.90450, 'Lindholm St.'],
+        [57.06644, 9.90139, 'Lindholm Brygge (Nørresundby)'],
+      ],
+    },
+    {
+      line: 'T4',
+      lineKey: 'T4',
+      sid: 'AA0010',
+      category: 'Teletaxi',
+      area: 'Aalborg Øst / Østhavnen',
+      title: 'Østerport – Hennedal – Øster Uttrup – Skallerupvej – Østhavnen',
+      operatingDays: 'Mandag – søndag',
+      note: 'Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).',
+      phone: '99 34 11 14',
+      scheduleUrl: 'https://media.ntbus.dk/timetables/1161/Teletaxi_T4.pdf',
+      scheduleLabel: 'Køreplan (PDF)',
+      infoUrl: 'https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi',
+      stops: [
+        [57.04528, 9.94540, 'Østerport (Aalborg)'],
+        [57.04552, 9.94632, 'Skibsbyggerivej (Aalborg)'],
+        [57.05360, 9.96107, 'Rørdalsvej (Aalborg)'],
+        [57.06254, 9.99023, 'Hennedal (Rørdalsvej / Aalborg)'],
+        [57.04674, 9.96734, 'Øster Uttrup (Aalborg)'],
+        [57.04158, 10.00735, 'Vejrholm (Aalborg Øst)'],
+        [57.03877, 10.01384, 'Skallerupvej (Aalborg Øst)'],
+        [57.04639, 10.01322, 'Ved Dammen (Aalborg Øst)'],
+        [57.02918, 10.01165, 'Tranholmvej (Aalborg Øst)'],
+        [57.04534, 10.05585, 'Langerak (Aalborg Østhavn)'],
+        [57.04595, 10.05820, 'Østhavnen (Vejdybet / Aalborg)'],
+      ],
+    },
+    {
+      line: '470',
+      lineKey: '470',
+      sid: 'CE470',
+      category: 'Sommerrute',
+      area: 'Mariagerfjord Kommune',
+      title: 'Trekantsruten (bus – tog – skib): Hobro – Handest – Mariager – Hobro',
+      operatingDays: 'Sommersæson (primo juni – ultimo august)',
+      note: 'Bus Hobro Havn → Handest kl. 11:15 & 15:05 · Handest → Hobro kl. 10:55, 12:00 & 15:25. Billet købes online hos FjordTours.',
+      phone: '35 11 35 39',
+      scheduleUrl: 'https://www.fjordtours.dk/mariager-fjord/fartplan-trekantsruten/',
+      scheduleLabel: 'Fartplan & billet',
+      infoUrl: 'https://mhvj.eu/koereplanen-for-2026/',
+      stops: [
+        [56.63818, 9.80038, 'Hobro Havn (Søndre Kajgade 10)'],
+        [56.56972, 9.82085, 'Handest Station (Bus / Veterantog)'],
+        [56.65330, 9.97760, 'Mariager Havn (Ny Havnevej 6 / Svanen)'],
+        [56.63818, 9.80038, 'Hobro Havn (Søndre Kajgade 10)'],
+      ],
+    },
+    {
+      line: 'SvømV',
+      lineKey: 'SVØMV',
+      sid: '50005000',
+      category: 'Skolekørsel',
+      area: 'Vesthimmerlands Kommune',
+      title: 'Svømmekørsel i Vesthimmerlands Kommune',
+      operatingDays: 'Skoledage (ikke offentlig kørsel)',
+      note: 'Ikke offentlig kørsel — lukket skolekørsel til og fra svømmehallerne i Vesthimmerlands Kommune.',
+      phone: '',
+      scheduleUrl: 'https://media.ntbus.dk/timetables/1160/VH-Sv%C3%B8mmek%C3%B8rsel_2026-2027_red.pdf',
+      scheduleLabel: 'Svømmeplan (PDF)',
+      infoUrl: 'https://www.ntrejse.dk/din-rejse/find-din-koereplan',
+      stops: [
+        [56.95670, 9.24900, 'Løgstør — Lanternen Svømmehal'],
+        [56.76971, 9.33304, 'Farsø — Dronning Ingrid Hallerne'],
+        [56.79739, 9.49044, 'Aars — Svømmecenter Vesthimmerland'],
+        [56.80179, 9.52539, 'Aars — Aars Svømmehal'],
+        [56.69190, 9.48155, 'Aalestrup — Aalestrup Idrætscenter'],
+      ],
+    },
+  ];
+
   const STORAGE_KEYS = {
     theme: 'afgange_theme',
     apiKey: 'afgange_rejseplanen_key',
@@ -200,6 +350,8 @@
     btnOpenPresets: document.getElementById('btn-open-presets'),
     stopsCountLabel: document.getElementById('stops-count-label'),
     stopsList: document.getElementById('stops-list'),
+    specialRoutesCount: document.getElementById('special-routes-count'),
+    specialRoutesList: document.getElementById('special-routes-list'),
     presetButtons: Array.from(document.querySelectorAll('[data-preset-id]')),
   };
 
@@ -367,6 +519,8 @@
   function getBusBadgeClass(line, category = '') {
     const upper = String(line).toUpperCase().trim();
     const cat = String(category || '').toUpperCase().trim();
+    if (/^T[1-4]$/.test(upper) || /TELETAXI/.test(cat)) return 'type-teletaxi';
+    if (upper === 'SVØMV' || /SOMMERRUTE|SKOLEKØRSEL/.test(cat)) return 'type-special';
     if (upper.endsWith('X') || /X\s*BUS|EKSPRES/.test(cat)) return 'type-x';
     if (upper.endsWith('N') || /NATBUS/.test(cat)) return 'type-night';
     if (upper.endsWith('A')) return 'type-a';
@@ -1223,6 +1377,8 @@
   }
 
   function renderStops() {
+    renderSpecialNtRoutes();
+
     const count = state.stops.length;
     dom.stopsCountLabel.textContent = `${count} fundet`;
     if (dom.tabStopsCount) {
@@ -1274,6 +1430,191 @@
     if (state.activeTab === 'map') {
       renderMap({ fit: !isNtAreaMode() });
     }
+  }
+
+  function formatApproxDistance(meters) {
+    if (!Number.isFinite(meters)) return '';
+    if (meters < 1000) return `${Math.round(meters)} m`;
+    const km = meters / 1000;
+    return `${km < 10 ? km.toFixed(1).replace('.', ',') : Math.round(km)} km`;
+  }
+
+  function getSpecialNtRouteByLine(line) {
+    const key = normalizeRouteLineKey(line);
+    if (!key) return null;
+    const fromStatic = mapState.ntRoutesData && Array.isArray(mapState.ntRoutesData.specialRoutes)
+      ? mapState.ntRoutesData.specialRoutes
+      : null;
+    const pool = fromStatic && fromStatic.length ? fromStatic : SPECIAL_NT_ROUTES;
+    return pool.find((r) => normalizeRouteLineKey(r.lineKey || r.line) === key) || null;
+  }
+
+  function resolveSpecialNtRoute(req) {
+    const spec = getSpecialNtRouteByLine(req && req.line);
+    if (!spec || !Array.isArray(spec.stops) || spec.stops.length < 2) return null;
+
+    const stops = spec.stops.map((row) => ({
+      lat: Number(row[0]),
+      lon: Number(row[1]),
+      name: String(row[2]),
+      offsetMin: null,
+    }));
+    const polyline = stops.map((s) => [s.lat, s.lon]);
+    const hasCoords = Number.isFinite(req.stopLat) && Number.isFinite(req.stopLon);
+    let matchedStopIdx = -1;
+    let minDist = Infinity;
+
+    if (hasCoords) {
+      for (let i = 0; i < stops.length; i++) {
+        const d = haversineMeters(req.stopLat, req.stopLon, stops[i].lat, stops[i].lon);
+        if (d < minDist) {
+          minDist = d;
+          matchedStopIdx = i;
+        }
+      }
+      if (minDist > 1500) {
+        matchedStopIdx = -1;
+      }
+    }
+
+    return {
+      headsign: stops[stops.length - 1].name,
+      stops,
+      polyline,
+      matchedStopIdx,
+      source: `ntrejse.dk (${spec.category})`,
+      routeNote: spec.note || '',
+    };
+  }
+
+  function renderSpecialNtRoutes() {
+    if (!dom.specialRoutesList) return;
+    const coords = state.coords && Number.isFinite(state.coords.lat) && Number.isFinite(state.coords.lon)
+      ? state.coords
+      : null;
+
+    const enriched = SPECIAL_NT_ROUTES.map((route, origIdx) => {
+      let nearestStop = null;
+      let nearestDist = Infinity;
+      if (coords && Array.isArray(route.stops)) {
+        for (const s of route.stops) {
+          const d = haversineMeters(coords.lat, coords.lon, s[0], s[1]);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearestStop = s;
+          }
+        }
+      }
+      return { route, origIdx, nearestStop, nearestDist };
+    });
+
+    if (coords) {
+      enriched.sort((a, b) => a.nearestDist - b.nearestDist || a.origIdx - b.origIdx);
+    }
+
+    if (dom.specialRoutesCount) {
+      dom.specialRoutesCount.textContent = String(enriched.length);
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (const item of enriched) {
+      const { route, nearestStop, nearestDist } = item;
+      const badgeCls = getBusBadgeClass(route.line, route.category);
+      const isTeletaxi = badgeCls === 'type-teletaxi';
+      const isNearby = Number.isFinite(nearestDist) && nearestDist <= 1000;
+
+      const li = document.createElement('li');
+      li.className = `special-route-card${isNearby ? ' is-nearby' : ''}`;
+
+      const head = document.createElement('div');
+      head.className = 'special-route-head';
+
+      const openRouteOnMap = () => {
+        showRouteForDeparture({
+          line: route.line,
+          category: route.category,
+          direction: route.stops[route.stops.length - 1][2],
+          stopName: nearestStop ? nearestStop[2] : route.stops[0][2],
+          stopLat: coords ? coords.lat : route.stops[0][0],
+          stopLon: coords ? coords.lon : route.stops[0][1],
+          routeNote: route.note,
+        });
+      };
+
+      const badgeBtn = document.createElement('button');
+      badgeBtn.type = 'button';
+      badgeBtn.className = `bus-badge is-route-btn ${badgeCls}`;
+      badgeBtn.textContent = route.line;
+      badgeBtn.title = `Vis rute ${route.line} på kortet`;
+      badgeBtn.setAttribute('aria-label', `Vis rute ${route.line} på kortet`);
+      badgeBtn.addEventListener('click', openRouteOnMap);
+
+      const headText = document.createElement('div');
+      headText.className = 'special-route-head-text';
+
+      const title = document.createElement('h3');
+      title.className = 'special-route-title';
+      title.textContent = route.title;
+
+      const meta = document.createElement('div');
+      meta.className = 'special-route-meta';
+
+      const chip = document.createElement('span');
+      chip.className = `special-route-chip ${isTeletaxi ? 'is-teletaxi' : 'is-special'}`;
+      chip.textContent = route.category;
+      meta.append(chip);
+
+      const daysSpan = document.createElement('span');
+      daysSpan.textContent = route.operatingDays;
+      meta.append(daysSpan);
+
+      if (nearestStop && Number.isFinite(nearestDist)) {
+        const distSpan = document.createElement('span');
+        distSpan.textContent = `· ${formatApproxDistance(nearestDist)} til ${nearestStop[2]}`;
+        meta.append(distSpan);
+      }
+
+      headText.append(title, meta);
+      head.append(badgeBtn, headText);
+
+      const noteP = document.createElement('p');
+      noteP.className = 'special-route-note';
+      noteP.textContent = route.note;
+
+      const actions = document.createElement('div');
+      actions.className = 'special-route-actions';
+
+      const mapBtn = document.createElement('button');
+      mapBtn.type = 'button';
+      mapBtn.className = 'btn-secondary btn-compact';
+      mapBtn.textContent = 'Vis på kort';
+      mapBtn.addEventListener('click', openRouteOnMap);
+      actions.append(mapBtn);
+
+      if (route.scheduleUrl) {
+        const pdfLink = document.createElement('a');
+        pdfLink.className = 'special-route-link';
+        pdfLink.href = route.scheduleUrl;
+        pdfLink.target = '_blank';
+        pdfLink.rel = 'noopener noreferrer';
+        pdfLink.textContent = route.scheduleLabel || 'Køreplan';
+        actions.append(pdfLink);
+      }
+
+      if (route.phone) {
+        const phoneLink = document.createElement('a');
+        phoneLink.className = 'special-route-link';
+        phoneLink.href = `tel:${route.phone.replace(/\s+/g, '')}`;
+        phoneLink.textContent = `Tlf. ${route.phone}`;
+        actions.append(phoneLink);
+      }
+
+      li.append(head, noteP, actions);
+      fragment.append(li);
+    }
+
+    dom.specialRoutesList.innerHTML = '';
+    dom.specialRoutesList.append(fragment);
   }
 
   // =========================================================================
@@ -1511,6 +1852,8 @@
   function getRouteStrokeColor(line, category) {
     const cls = getBusBadgeClass(line, category);
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (cls === 'type-teletaxi') return isDark ? '#2dd4bf' : '#0f766e';
+    if (cls === 'type-special') return isDark ? '#fb923c' : '#c2410c';
     if (cls === 'type-x') return isDark ? '#3b82f6' : '#2563eb';
     if (cls === 'type-a') return isDark ? '#ef4444' : '#d92d20';
     if (cls === 'type-s') return isDark ? '#38bdf8' : '#0b6bcb';
@@ -1876,6 +2219,9 @@
       if (active.source) {
         parts.push(active.source);
       }
+      if (active.routeNote) {
+        parts.push(active.routeNote);
+      }
       dom.mapRouteMeta.textContent = parts.join(' · ');
     }
     if (dom.btnRouteFit) {
@@ -2002,6 +2348,12 @@
       timingHtml = `
         <div class="route-stop-time-box">
           <p class="route-stop-time-sub">Ca. +${escapeHtml(timing.offsetFromStartMin)} min fra startstoppested</p>
+        </div>
+      `;
+    } else if (active.routeNote) {
+      timingHtml = `
+        <div class="route-stop-time-box">
+          <p class="route-stop-time-sub">${escapeHtml(active.routeNote)}</p>
         </div>
       `;
     }
@@ -2160,6 +2512,7 @@
       matchedStopIdx: -1,
       headsign: req.direction || '',
       source: '',
+      routeNote: req.routeNote || '',
     };
     updateRouteBarUI();
 
@@ -2174,7 +2527,12 @@
     let resolved = await fetchRouteFromApi2JourneyDetail(req.journeyDetailRef, req);
     if (seq !== mapState.routeRequestSeq) return;
 
-    // 2) Try pre-built static nt-routes.json (Rejseplanen GTFS)
+    // 2) Try special NT routes not present in Rejseplanen GTFS (T1–T4, 470, SvømV)
+    if (!resolved) {
+      resolved = resolveSpecialNtRoute(req);
+    }
+
+    // 3) Try pre-built static nt-routes.json (Rejseplanen GTFS)
     if (!resolved) {
       const routesData = await loadStaticNtRoutes();
       if (seq !== mapState.routeRequestSeq) return;
@@ -2183,7 +2541,7 @@
       }
     }
 
-    // 3) Fallback to live Geofabrik Postpass query for this line
+    // 4) Fallback to live Geofabrik Postpass query for this line
     if (!resolved) {
       const liveData = await fetchRouteFromPostpassLive(normalizeRouteLineKey(req.line));
       if (seq !== mapState.routeRequestSeq) return;
@@ -2217,6 +2575,7 @@
       polyline: resolved.polyline,
       matchedStopIdx: Number.isInteger(resolved.matchedStopIdx) ? resolved.matchedStopIdx : -1,
       source: resolved.source || 'Rejseplanen GTFS',
+      routeNote: resolved.routeNote || req.routeNote || '',
     };
 
     // Wait one frame if map panel just became visible so Leaflet knows container dimensions
@@ -3309,6 +3668,7 @@
   async function init() {
     initTheme();
     updateConstraintsUI();
+    renderSpecialNtRoutes();
     bindEvents();
     startTimers();
     registerServiceWorker();

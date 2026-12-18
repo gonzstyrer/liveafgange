@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
-  <link rel="stylesheet" href="styles.css?v=20261216">
+  <link rel="stylesheet" href="styles.css?v=20261218">
 </head>
 <body>
   <div class="app-shell">
@@ -298,6 +298,15 @@
           </div>
           <ul class="stops-list" id="stops-list"></ul>
         </section>
+
+        <!-- Special NT Routes not in Rejseplanen GTFS (Teletaxi T1–T4, 470, SvømV) -->
+        <section class="special-routes-section" id="special-routes-section" aria-label="Særlige NT-ruter uden for Rejseplanen">
+          <div class="section-heading">
+            <h2>Særlige NT-ruter <span class="count-pill" id="special-routes-count">6</span></h2>
+            <span class="section-hint">Teletaxi, sommerrute &amp; skolekørsel (fra ntrejse.dk)</span>
+          </div>
+          <ul class="special-routes-list" id="special-routes-list"></ul>
+        </section>
       </div>
 
       <!-- Tab 2: Interactive Stops Map -->
@@ -354,6 +363,6 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
-  <script src="app.js?v=20261216" defer></script>
+  <script src="app.js?v=20261218" defer></script>
 </body>
 </html>

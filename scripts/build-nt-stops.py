@@ -52,6 +52,228 @@ LINE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+# GTFS agency-ID'er i Rejseplanens feed (opslås også dynamisk fra agency.txt hvis tilgængelig)
+DEFAULT_NT_AGENCY_IDS = {"206"}
+DEFAULT_MIDTTRAFIK_AGENCY_IDS = {"281"}
+
+# De 6 Midttrafik-grænseruter, som NT selv udgiver køreplaner for på ntrejse.dk (MT0040, MT0061, MT0064, MT0230, MT0235, MT0237)
+NT_MIDTTRAFIK_BORDER_LINES = {"40", "61", "64", "230", "235", "237"}
+
+# Variantlofter pr. GTFS route_id (så bybusser med samme nummer i flere byer ikke fortrænger hinanden)
+MAX_VARIANTS_SINGLE_ROUTE = 16
+MAX_VARIANTS_SHARED_ROUTE_ID = 12
+MAX_VARIANTS_PER_HEADSIGN = 3
+
+# Supplerende NT-ruter fra ntrejse.dk, der ikke findes i Rejseplanens GTFS-feed:
+# - T1–T4: Bestillings-teletaxi i Aalborg (bestilling på tlf. 99 34 11 14 senest 1 time før, kl. 8–16)
+# - 470: Trekantsruten (sommersæson juni–august: bus Hobro–Handest, veterantog Handest–Mariager, Svanen Mariager–Hobro)
+# - SvømV: Skolesvømmekørsel i Vesthimmerlands Kommune (ikke offentlig kørsel)
+SUPPLEMENTAL_NT_ROUTES: list[dict] = [
+    {
+        "line": "T1",
+        "sid": "AA0007",
+        "category": "Teletaxi",
+        "area": "Aalborg",
+        "title": "Diskovej – Vejgaard – Aalborg St. – Hasseris – Mølholmsvej",
+        "operatingDays": "Mandag – lørdag",
+        "note": "Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).",
+        "phone": "99 34 11 14",
+        "scheduleUrl": "https://media.ntbus.dk/timetables/1161/Koereplan_T1.pdf",
+        "infoUrl": "https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi",
+        "stops": [
+            [57.02074, 9.95164, "Diskovej (Aalborg)"],
+            [57.02973, 9.94436, "Sohngårdsholmsvej (Aalborg)"],
+            [57.04025, 9.94906, "Vejgaard Bymidte (Odinsgade / Aalborg)"],
+            [57.04170, 9.93944, "Sjællandsgade (Aalborg)"],
+            [57.04251, 9.92596, "Jyllandsgade (Aalborg)"],
+            [57.04139, 9.91838, "Aalborg St. (Område C)"],
+            [57.04805, 9.91565, "Vesterbro (Aalborg)"],
+            [57.05386, 9.90505, "Dannebrogsgade (Aalborg Vestby)"],
+            [57.05562, 9.89341, "Vestre Fjordvej (Aalborg)"],
+            [57.03493, 9.88367, "Hasseris Bymidte (Aalborg)"],
+            [57.03986, 9.87977, "Svalegårdsvej (Aalborg)"],
+            [57.04763, 9.87031, "Mølholmsvej (Aalborg)"],
+        ],
+        "bidirectional": True,
+    },
+    {
+        "line": "T2",
+        "sid": "AA0008",
+        "category": "Teletaxi",
+        "area": "Aalborg",
+        "title": "Lindholm Søpark – Nørresundby Torv – Aalborg St. – Skalborg – City Syd",
+        "operatingDays": "Mandag – lørdag",
+        "note": "Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).",
+        "phone": "99 34 11 14",
+        "scheduleUrl": "https://media.ntbus.dk/timetables/1161/Koereplan_T2.pdf",
+        "infoUrl": "https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi",
+        "stops": [
+            [57.06778, 9.91105, "Lindholm Søpark (Nørresundby)"],
+            [57.05788, 9.92237, "Nørresundby Torv"],
+            [57.04863, 9.92141, "Nytorv (Aalborg)"],
+            [57.04139, 9.91838, "Aalborg St. (Område C)"],
+            [57.03465, 9.90494, "Kornblomstvej (Aalborg)"],
+            [57.02688, 9.90287, "Revlingbakken (Aalborg)"],
+            [57.01424, 9.88673, "Skalborg Kirke (Aalborg)"],
+            [57.00935, 9.87941, "Digtervejen (Skalborg)"],
+            [56.99792, 9.86709, "City Syd (Aalborg)"],
+        ],
+        "bidirectional": True,
+    },
+    {
+        "line": "T3",
+        "sid": "AA0009",
+        "category": "Teletaxi",
+        "area": "Aalborg / Nørresundby",
+        "title": "Nørresundby Torv – Nr. Uttrup Torv – Lindholm St. – Lindholm Brygge",
+        "operatingDays": "Mandag – lørdag",
+        "note": "Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).",
+        "phone": "99 34 11 14",
+        "scheduleUrl": "https://media.ntbus.dk/timetables/1161/Koereplan_T3.pdf",
+        "infoUrl": "https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi",
+        "stops": [
+            [57.05788, 9.92237, "Nørresundby Torv"],
+            [57.05948, 9.92278, "Tinghusgade (Nørresundby)"],
+            [57.06002, 9.93205, "Østergade (Nørresundby)"],
+            [57.05902, 9.93781, "Engvej (Nørresundby)"],
+            [57.06868, 9.94568, "Nr. Uttrup Torv (Nørresundby)"],
+            [57.07059, 9.92620, "Forbindelsesvejen (Nørresundby)"],
+            [57.07252, 9.92112, "Strubjerg (Nørresundby)"],
+            [57.06674, 9.90450, "Lindholm St."],
+            [57.06644, 9.90139, "Lindholm Brygge (Nørresundby)"],
+        ],
+        "bidirectional": True,
+    },
+    {
+        "line": "T4",
+        "sid": "AA0010",
+        "category": "Teletaxi",
+        "area": "Aalborg Øst / Østhavnen",
+        "title": "Østerport – Hennedal – Øster Uttrup – Skallerupvej – Østhavnen",
+        "operatingDays": "Mandag – søndag",
+        "note": "Bestillingskørsel: Ring tlf. 99 34 11 14 senest 1 time før afgang (åben kl. 8–16).",
+        "phone": "99 34 11 14",
+        "scheduleUrl": "https://media.ntbus.dk/timetables/1161/Teletaxi_T4.pdf",
+        "infoUrl": "https://www.ntrejse.dk/din-rejse/telebus-og-teletaxi",
+        "stops": [
+            [57.04528, 9.94540, "Østerport (Aalborg)"],
+            [57.04552, 9.94632, "Skibsbyggerivej (Aalborg)"],
+            [57.05360, 9.96107, "Rørdalsvej (Aalborg)"],
+            [57.06254, 9.99023, "Hennedal (Rørdalsvej / Aalborg)"],
+            [57.04674, 9.96734, "Øster Uttrup (Aalborg)"],
+            [57.04158, 10.00735, "Vejrholm (Aalborg Øst)"],
+            [57.03877, 10.01384, "Skallerupvej (Aalborg Øst)"],
+            [57.04639, 10.01322, "Ved Dammen (Aalborg Øst)"],
+            [57.02918, 10.01165, "Tranholmvej (Aalborg Øst)"],
+            [57.04534, 10.05585, "Langerak (Aalborg Østhavn)"],
+            [57.04595, 10.05820, "Østhavnen (Vejdybet / Aalborg)"],
+        ],
+        "bidirectional": True,
+    },
+    {
+        "line": "470",
+        "sid": "CE470",
+        "category": "Sommerrute",
+        "area": "Mariagerfjord Kommune",
+        "title": "Trekantsruten (bus – tog – skib): Hobro – Handest – Mariager – Hobro",
+        "operatingDays": "Sommersæson (primo juni – ultimo august)",
+        "note": "Bus Hobro Havn → Handest kl. 11:15 & 15:05 · Handest → Hobro kl. 10:55, 12:00 & 15:25. Billet købes online hos FjordTours.",
+        "phone": "35 11 35 39",
+        "scheduleUrl": "https://www.fjordtours.dk/mariager-fjord/fartplan-trekantsruten/",
+        "infoUrl": "https://mhvj.eu/koereplanen-for-2026/",
+        "stops": [
+            [56.63818, 9.80038, "Hobro Havn (Søndre Kajgade 10)"],
+            [56.56972, 9.82085, "Handest Station (Bus / Veterantog)"],
+            [56.65330, 9.97760, "Mariager Havn (Ny Havnevej 6 / Svanen)"],
+            [56.63818, 9.80038, "Hobro Havn (Søndre Kajgade 10)"],
+        ],
+        "bidirectional": True,
+    },
+    {
+        "line": "SvømV",
+        "sid": "50005000",
+        "category": "Skolekørsel",
+        "area": "Vesthimmerlands Kommune",
+        "title": "Svømmekørsel i Vesthimmerlands Kommune",
+        "operatingDays": "Skoledage (ikke offentlig kørsel)",
+        "note": "Ikke offentlig kørsel — lukket skolekørsel til og fra svømmehallerne i Vesthimmerlands Kommune.",
+        "phone": "",
+        "scheduleUrl": "https://media.ntbus.dk/timetables/1160/VH-Sv%C3%B8mmek%C3%B8rsel_2026-2027_red.pdf",
+        "infoUrl": "https://www.ntrejse.dk/din-rejse/find-din-koereplan",
+        "stops": [
+            [56.95670, 9.24900, "Løgstør — Lanternen Svømmehal"],
+            [56.76971, 9.33304, "Farsø — Dronning Ingrid Hallerne"],
+            [56.79739, 9.49044, "Aars — Svømmecenter Vesthimmerland"],
+            [56.80179, 9.52539, "Aars — Aars Svømmehal"],
+            [56.69190, 9.48155, "Aalestrup — Aalestrup Idrætscenter"],
+        ],
+        "bidirectional": False,
+    },
+]
+
+
+def merge_supplemental_nt_routes(routes_payload: dict) -> None:
+    """Tilføjer supplerende NT-ruter fra ntrejse.dk (T1–T4, 470, SvømV) til routes_payload."""
+    packed_stops: list = routes_payload.setdefault("stops", [])
+    packed_routes: dict = routes_payload.setdefault("routes", {})
+    special_meta: list[dict] = []
+
+    coord_to_idx: dict[tuple[float, float, str], int] = {
+        (round(float(s[0]), 5), round(float(s[1]), 5), str(s[2])): idx
+        for idx, s in enumerate(packed_stops)
+        if isinstance(s, list) and len(s) >= 3
+    }
+
+    def add_stop(lat: float, lon: float, name: str) -> int:
+        key = (round(lat, 5), round(lon, 5), name)
+        idx = coord_to_idx.get(key)
+        if idx is not None:
+            return idx
+        idx = len(packed_stops)
+        coord_to_idx[key] = idx
+        packed_stops.append([key[0], key[1], name])
+        return idx
+
+    for item in SUPPLEMENTAL_NT_ROUTES:
+        line_key = normalize_line_key(item["line"])
+        stops_list = item["stops"]
+        if not line_key or len(stops_list) < 2:
+            continue
+
+        indices = [add_stop(lat, lon, name) for lat, lon, name in stops_list]
+        variants = packed_routes.setdefault(line_key, [])
+        if not variants:
+            fwd_headsign = stops_list[-1][2]
+            variants.append({"h": fwd_headsign, "s": indices})
+            if item.get("bidirectional"):
+                rev_indices = list(reversed(indices))
+                rev_headsign = stops_list[0][2]
+                if rev_indices != indices or rev_headsign != fwd_headsign:
+                    variants.append({"h": rev_headsign, "s": rev_indices})
+
+        special_meta.append(
+            {
+                "line": item["line"],
+                "lineKey": line_key,
+                "sid": item["sid"],
+                "category": item["category"],
+                "area": item["area"],
+                "title": item["title"],
+                "operatingDays": item["operatingDays"],
+                "note": item["note"],
+                "phone": item["phone"],
+                "scheduleUrl": item["scheduleUrl"],
+                "infoUrl": item["infoUrl"],
+                "stops": stops_list,
+            }
+        )
+
+    routes_payload["stopCount"] = len(packed_stops)
+    routes_payload["routeCount"] = len(packed_routes)
+    routes_payload["specialRoutes"] = special_meta
+
+
+
 
 def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 6_371_000.0
@@ -321,8 +543,30 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
     if not all(k in members for k in ("routes.txt", "trips.txt", "stop_times.txt")):
         return nt_stops_raw, routes_payload
 
-    # 2. routes.txt — kun buslinjer
-    bus_routes: dict[str, str] = {}
+    # 2. agency.txt + routes.txt — kun NT-buslinjer + de 6 officielle Midttrafik-grænseruter på ntrejse.dk
+    nt_agency_ids = set(DEFAULT_NT_AGENCY_IDS)
+    midttrafik_agency_ids = set(DEFAULT_MIDTTRAFIK_AGENCY_IDS)
+    if "agency.txt" in members:
+        with zf.open(members["agency.txt"], "r") as raw_fh:
+            text_fh = io.TextIOWrapper(raw_fh, encoding="utf-8-sig", errors="replace", newline="")
+            found_nt: set[str] = set()
+            found_mt: set[str] = set()
+            for row in csv.DictReader(text_fh):
+                ag_id = (row.get("agency_id") or "").strip()
+                ag_name = (row.get("agency_name") or "").strip().lower()
+                ag_url = (row.get("agency_url") or "").strip().lower()
+                if not ag_id:
+                    continue
+                if ag_name == "nt" or "nordjyllandstrafikselskab" in ag_url or "ntrejse" in ag_url:
+                    found_nt.add(ag_id)
+                elif ag_name == "midttrafik" or "midttrafik" in ag_url:
+                    found_mt.add(ag_id)
+            if found_nt:
+                nt_agency_ids = found_nt
+            if found_mt:
+                midttrafik_agency_ids = found_mt
+
+    all_bus_rows: list[tuple[str, str, str]] = []
     with zf.open(members["routes.txt"], "r") as raw_fh:
         text_fh = io.TextIOWrapper(raw_fh, encoding="utf-8-sig", errors="replace", newline="")
         for row in csv.DictReader(text_fh):
@@ -330,12 +574,23 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
                 continue
             route_id = (row.get("route_id") or "").strip()
             line = normalize_line_key(row.get("route_short_name") or row.get("route_long_name"))
+            agency_id = (row.get("agency_id") or "").strip()
             if route_id and line:
-                bus_routes[route_id] = line
+                all_bus_rows.append((route_id, line, agency_id))
+
+    has_nt_agency_rows = any(ag_id in nt_agency_ids for _, _, ag_id in all_bus_rows)
+    bus_routes: dict[str, str] = {}
+    for route_id, line, agency_id in all_bus_rows:
+        if has_nt_agency_rows:
+            is_nt = agency_id in nt_agency_ids
+            is_border_mt = agency_id in midttrafik_agency_ids and line in NT_MIDTTRAFIK_BORDER_LINES
+            if not (is_nt or is_border_mt):
+                continue
+        bus_routes[route_id] = line
 
     # 3. trips.txt — vælg repræsentative ture pr. (route_id, direction_id, headsign, shape_id)
     group_trips: dict[tuple[str, str, str, str], list[str]] = defaultdict(list)
-    trip_meta: dict[str, tuple[str, str, str]] = {}
+    trip_meta: dict[str, tuple[str, str, str, str]] = {}
 
     with zf.open(members["trips.txt"], "r") as raw_fh:
         text_fh = io.TextIOWrapper(raw_fh, encoding="utf-8-sig", errors="replace", newline="")
@@ -355,7 +610,7 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
             bucket = group_trips[key]
             if len(bucket) < max_samples:
                 bucket.append(trip_id)
-                trip_meta[trip_id] = (line, headsign, shape_id)
+                trip_meta[trip_id] = (route_id, line, headsign, shape_id)
 
     candidate_trip_ids = set(trip_meta.keys())
 
@@ -402,9 +657,9 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
                         t_sec = parse_gtfs_time_seconds(parts[idx_dep])
                     trip_stops[tid].append((seq, sid, t_sec))
 
-    # 5. Filtrer til ture med mindst 2 stop i NT-området og deduplisér varianter
-    line_variants: dict[str, list[dict]] = defaultdict(list)
-    seen_patterns: set[tuple[str, str, tuple[str, ...]]] = set()
+    # 5. Filtrer til ture med mindst 2 stop i NT-området og deduplisér varianter pr. (line, route_id)
+    line_route_variants: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    seen_patterns: set[tuple[str, str, str, tuple[str, ...]]] = set()
     needed_shape_ids: set[str] = set()
 
     for tid, seq_stops in trip_stops.items():
@@ -416,11 +671,11 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
         if nt_hits < 2:
             continue
 
-        line, headsign, shape_id = trip_meta[tid]
+        route_id, line, headsign, shape_id = trip_meta[tid]
         if not headsign:
             headsign = ext_stops[ordered_ids[-1]][2]
 
-        pattern_key = (line, headsign.lower(), tuple(ordered_ids))
+        pattern_key = (route_id, line, headsign.lower(), tuple(ordered_ids))
         if pattern_key in seen_patterns:
             continue
         seen_patterns.add(pattern_key)
@@ -430,7 +685,7 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
 
         offsets = compute_stop_offsets_min([t_sec for _, _, t_sec in seq_stops])
 
-        line_variants[line].append(
+        line_route_variants[line][route_id].append(
             {
                 "headsign": headsign,
                 "stop_ids": ordered_ids,
@@ -499,29 +754,38 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
         return idx
 
     packed_routes: dict[str, list[dict]] = {}
-    for line, variants in sorted(line_variants.items()):
-        # Bevar længste / mest fuldstændige varianter først (maks 16 pr. linje for at holde filen kompakt)
-        variants.sort(key=lambda v: (-len(v["stop_ids"]), v["headsign"]))
+    for line, by_route_id in sorted(line_route_variants.items()):
+        # Bevar længste / mest fuldstændige varianter pr. GTFS route_id, så bybusser
+        # med samme nummer i flere byer (fx 1 og 2 i Aalborg/Frederikshavn/Hobro/Nykøbing/Thisted)
+        # aldrig fortrænger hinanden.
+        per_route_limit = (
+            MAX_VARIANTS_SINGLE_ROUTE if len(by_route_id) == 1 else MAX_VARIANTS_SHARED_ROUTE_ID
+        )
         kept_variants: list[dict] = []
-        per_headsign_count: dict[str, int] = defaultdict(int)
 
-        for var in variants:
-            h_key = var["headsign"].lower()
-            if per_headsign_count[h_key] >= 3:
-                continue
-            per_headsign_count[h_key] += 1
-            entry: dict = {
-                "h": var["headsign"],
-                "s": [get_stop_idx(sid) for sid in var["stop_ids"]],
-            }
-            if var.get("offsets") and len(var["offsets"]) == len(var["stop_ids"]):
-                entry["t"] = var["offsets"]
-            poly = simplified_shapes.get(var["shape_id"])
-            if poly and len(poly) >= 2:
-                entry["p"] = poly
-            kept_variants.append(entry)
-            if len(kept_variants) >= 16:
-                break
+        for _route_id, variants in sorted(by_route_id.items()):
+            variants.sort(key=lambda v: (-len(v["stop_ids"]), v["headsign"]))
+            per_headsign_count: dict[str, int] = defaultdict(int)
+            route_kept = 0
+
+            for var in variants:
+                h_key = var["headsign"].lower()
+                if per_headsign_count[h_key] >= MAX_VARIANTS_PER_HEADSIGN:
+                    continue
+                per_headsign_count[h_key] += 1
+                entry: dict = {
+                    "h": var["headsign"],
+                    "s": [get_stop_idx(sid) for sid in var["stop_ids"]],
+                }
+                if var.get("offsets") and len(var["offsets"]) == len(var["stop_ids"]):
+                    entry["t"] = var["offsets"]
+                poly = simplified_shapes.get(var["shape_id"])
+                if poly and len(poly) >= 2:
+                    entry["p"] = poly
+                kept_variants.append(entry)
+                route_kept += 1
+                if route_kept >= per_route_limit:
+                    break
 
         if kept_variants:
             packed_routes[line] = kept_variants
@@ -530,6 +794,8 @@ def extract_gtfs_stops_and_routes(zf: zipfile.ZipFile) -> tuple[list[dict], dict
     routes_payload["routeCount"] = len(packed_routes)
     routes_payload["stops"] = packed_stops
     routes_payload["routes"] = packed_routes
+    if has_nt_agency_rows:
+        merge_supplemental_nt_routes(routes_payload)
     return nt_stops_raw, routes_payload
 
 
