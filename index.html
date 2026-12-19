@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261218-2">
+  <link rel="stylesheet" href="styles.css?v=20261219">
 </head>
 <body>
   <a href="#departures-heading" class="skip-link visually-hidden">Spring til kommende busser</a>
@@ -250,11 +250,18 @@
       <div class="tab-panel map-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" hidden>
         <div class="map-card">
           <div class="map-toolbar">
+            <button type="button" class="btn-secondary btn-compact map-back-btn" id="btn-map-back" aria-label="Tilbage til afgange">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M19 12H5"/>
+                <path d="M12 19l-7-7 7-7"/>
+              </svg>
+              <span>Afgange</span>
+            </button>
             <div class="map-toolbar-text">
               <h2>Stoppesteder på kort</h2>
               <span class="section-hint" id="map-hint">Inden for 50 m · 0 stoppesteder</span>
             </div>
-            <button type="button" class="btn-secondary btn-compact" id="btn-map-recenter">
+            <button type="button" class="btn-secondary btn-compact map-recenter-btn" id="btn-map-recenter" aria-label="Centrér kortet">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="3"/>
                 <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
@@ -380,6 +387,6 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=20261218-2"></script>
+  <script type="module" src="app.js?v=20261219"></script>
 </body>
 </html>
