@@ -17,7 +17,7 @@ const TICK_INTERVAL_MS = 10_000;
 const AUTO_REFRESH_MS = 60_000;
 const STALE_AFTER_RESUME_MS = 30_000;
 const FETCH_TIMEOUT_MS = 15_000;
-const MAP_MODULE_URL = './map.js?v=20261219';
+const MAP_MODULE_URL = './map.js?v=20261219-m3';
 
 const STORAGE_KEYS = {
   theme: 'afgange_theme',
@@ -172,8 +172,13 @@ const dom = {
   coordsDisplay: document.getElementById('coords-display'),
   gpsAccuracy: document.getElementById('gps-accuracy'),
   btnLocate: document.getElementById('btn-locate'),
+  btnFabGps: document.getElementById('btn-fab-gps'),
   btnRefresh: document.getElementById('btn-refresh'),
   selectRadius: document.getElementById('select-radius'),
+  radiusDropdown: document.getElementById('radius-dropdown'),
+  btnRadiusTrigger: document.getElementById('btn-radius-trigger'),
+  radiusTriggerLabel: document.getElementById('radius-trigger-label'),
+  radiusMenu: document.getElementById('radius-menu'),
   selectDuration: document.getElementById('select-duration'),
   selectSort: document.getElementById('select-sort'),
   lastUpdated: document.getElementById('last-updated'),
@@ -1157,13 +1162,31 @@ function updateConstraintsUI() {
   const activeRadius = getEffectiveRadius();
   const isPresetRadius = Boolean(state.activePresetId && PRESET_AREAS[state.activePresetId]);
   const isNt = isNtAreaMode();
-  dom.selectRadius.value = isPresetRadius ? String(activeRadius) : String(state.radius);
+  const activeRadiusVal = isPresetRadius ? String(activeRadius) : String(state.radius);
+  dom.selectRadius.value = activeRadiusVal;
   const radiusTag = dom.selectRadius.closest('.constraint-tag');
   if (radiusTag) {
     radiusTag.classList.toggle('is-overridden', isPresetRadius);
     radiusTag.title = isPresetRadius
       ? `Valgt perron-afsnit bruger fast ${activeRadius} m radius (skift radius for at udvide søgningen)`
       : '';
+  }
+  if (dom.btnRadiusTrigger) {
+    dom.btnRadiusTrigger.classList.toggle('is-overridden', isPresetRadius);
+    dom.btnRadiusTrigger.title = isPresetRadius
+      ? `Valgt perron-afsnit bruger fast ${activeRadius} m radius (skift radius for at udvide søgningen)`
+      : 'Vælg søgeradius';
+  }
+  if (dom.radiusTriggerLabel) {
+    dom.radiusTriggerLabel.textContent = isNt && !isPresetRadius ? 'Hele NT' : `${activeRadius} m`;
+  }
+  if (dom.radiusMenu) {
+    dom.radiusMenu.querySelectorAll('[data-radius]').forEach((item) => {
+      const selected = item.getAttribute('data-radius') === activeRadiusVal;
+      item.setAttribute('aria-checked', String(selected));
+      const check = item.querySelector('.m3-check');
+      if (check) check.hidden = !selected;
+    });
   }
   dom.selectDuration.value = String(state.duration);
   dom.selectSort.value = state.sort;
@@ -1911,10 +1934,48 @@ function bindEvents() {
   }
 
   dom.btnLocate.addEventListener('click', () => locateWithGPS(false));
+  if (dom.btnFabGps) {
+    dom.btnFabGps.addEventListener('click', () => locateWithGPS(false));
+  }
   dom.btnRefresh.addEventListener('click', () => {
     state.demoAnchorMs = Date.now();
     refreshDepartures({ userInitiated: true });
   });
+
+  if (dom.btnRadiusTrigger && dom.radiusMenu && dom.radiusDropdown) {
+    const setRadiusMenuOpen = (open) => {
+      dom.radiusMenu.hidden = !open;
+      dom.btnRadiusTrigger.setAttribute('aria-expanded', String(open));
+    };
+
+    dom.btnRadiusTrigger.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      setRadiusMenuOpen(dom.radiusMenu.hidden);
+    });
+
+    dom.radiusMenu.querySelectorAll('[data-radius]').forEach((item) => {
+      item.addEventListener('click', () => {
+        const val = item.getAttribute('data-radius');
+        setRadiusMenuOpen(false);
+        if (!val) return;
+        dom.selectRadius.value = val;
+        dom.selectRadius.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    });
+
+    document.addEventListener('click', (ev) => {
+      if (!dom.radiusMenu.hidden && !dom.radiusDropdown.contains(ev.target)) {
+        setRadiusMenuOpen(false);
+      }
+    });
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !dom.radiusMenu.hidden) {
+        setRadiusMenuOpen(false);
+        dom.btnRadiusTrigger.focus();
+      }
+    });
+  }
 
   dom.selectRadius.addEventListener('change', () => {
     const rawVal = dom.selectRadius.value;
