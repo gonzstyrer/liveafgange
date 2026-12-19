@@ -1457,6 +1457,10 @@
     flex-shrink: 0;
   }
 
+  .map-back-btn {
+    display: none;
+  }
+
   .map-stage {
     position: relative;
     inline-size: 100%;
@@ -1468,6 +1472,121 @@
     block-size: clamp(360px, 56dvh, 540px);
     z-index: 1;
     overscroll-behavior: contain;
+  }
+
+  /* Full-page mobile map overlay (keeps tabbed card view on desktop >= 768px) */
+  @media (max-width: 767px) {
+    html.is-map-open,
+    html.is-map-open body {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    #panel-map:not([hidden]) {
+      position: fixed;
+      inset: 0;
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      inline-size: 100%;
+      block-size: 100dvh;
+      background-color: var(--bg-surface);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      #panel-map:not([hidden]) {
+        animation: mobileMapFadeIn 0.16s ease-out;
+      }
+    }
+
+    #panel-map .map-card {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+
+    #panel-map .map-toolbar {
+      flex-wrap: nowrap;
+      gap: 8px;
+      padding: calc(8px + env(safe-area-inset-top, 0px))
+        calc(10px + env(safe-area-inset-right, 0px))
+        8px
+        calc(10px + env(safe-area-inset-left, 0px));
+    }
+
+    #panel-map .map-back-btn {
+      display: inline-flex;
+      gap: 4px;
+      padding-inline: 10px 12px;
+      font-weight: 700;
+    }
+
+    #panel-map .map-toolbar-text {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+
+    #panel-map .map-toolbar h2 {
+      font-size: 0.92rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #panel-map .map-toolbar .section-hint {
+      font-size: 0.74rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #panel-map .map-route-bar {
+      padding: 8px calc(10px + env(safe-area-inset-right, 0px)) 8px calc(10px + env(safe-area-inset-left, 0px));
+      gap: 8px;
+    }
+
+    #panel-map .map-stage {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #panel-map .stops-map {
+      flex: 1 1 auto;
+      block-size: auto;
+      min-block-size: 0;
+    }
+
+    #panel-map .map-footer {
+      padding: 6px
+        calc(12px + env(safe-area-inset-right, 0px))
+        calc(6px + env(safe-area-inset-bottom, 0px))
+        calc(12px + env(safe-area-inset-left, 0px));
+      justify-content: center;
+      font-size: 0.75rem;
+    }
+
+    #panel-map .map-tip {
+      display: none;
+    }
+  }
+
+  @media (max-width: 390px) {
+    #panel-map .map-recenter-btn span {
+      display: none;
+    }
+
+    #panel-map .map-recenter-btn {
+      padding-inline: 10px;
+    }
+  }
+
+  @keyframes mobileMapFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 
   /* Dark tile inversion follows system preference unless explicitly overridden */

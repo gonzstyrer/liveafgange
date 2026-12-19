@@ -17,7 +17,7 @@ const TICK_INTERVAL_MS = 10_000;
 const AUTO_REFRESH_MS = 60_000;
 const STALE_AFTER_RESUME_MS = 30_000;
 const FETCH_TIMEOUT_MS = 15_000;
-const MAP_MODULE_URL = './map.js?v=20261218-2';
+const MAP_MODULE_URL = './map.js?v=20261219';
 
 const STORAGE_KEYS = {
   theme: 'afgange_theme',
@@ -208,6 +208,7 @@ const dom = {
   mapRouteMeta: document.getElementById('map-route-meta'),
   btnRouteFit: document.getElementById('btn-route-fit'),
   btnRouteClear: document.getElementById('btn-route-clear'),
+  btnMapBack: document.getElementById('btn-map-back'),
   btnMapRecenter: document.getElementById('btn-map-recenter'),
   departureCount: document.getElementById('departure-count'),
   departuresList: document.getElementById('departures-list'),
@@ -1546,11 +1547,26 @@ function renderStops() {
 // Accessible View Tabs (Roving tabindex + Arrow/Home/End keyboard support)
 // =========================================================================
 
+const MOBILE_MAP_MQ = window.matchMedia('(max-width: 767px)');
+let savedDeparturesScrollY = 0;
+let mapHistoryPushed = false;
+let ignorePopstatePending = false;
+
 function switchTab(tabName, options = {}) {
+  const prevTab = state.activeTab;
   const nextTab = tabName === 'map' ? 'map' : 'departures';
   state.activeTab = nextTab;
 
   const isMap = nextTab === 'map';
+  const wasMap = prevTab === 'map';
+  const isMobile = MOBILE_MAP_MQ.matches;
+
+  if (isMap && !wasMap) {
+    savedDeparturesScrollY = window.scrollY || 0;
+  }
+
+  document.documentElement.classList.toggle('is-map-open', isMap);
+
   if (dom.tabDepartures) {
     dom.tabDepartures.classList.toggle('is-active', !isMap);
     dom.tabDepartures.setAttribute('aria-selected', String(!isMap));
@@ -1568,14 +1584,49 @@ function switchTab(tabName, options = {}) {
     dom.panelMap.hidden = !isMap;
   }
 
+  if (isMap) {
+    if (!options.fromPopstate && isMobile && !mapHistoryPushed) {
+      try {
+        window.history.pushState({ liveafgangeView: 'map' }, '', '#kort');
+        mapHistoryPushed = true;
+      } catch {
+        // Ignore History API restrictions (e.g. file://)
+      }
+    }
+  } else {
+    if (options.fromPopstate) {
+      mapHistoryPushed = false;
+    } else if (mapHistoryPushed) {
+      mapHistoryPushed = false;
+      try {
+        if (window.history.state && window.history.state.liveafgangeView === 'map') {
+          ignorePopstatePending = true;
+          window.history.back();
+        }
+      } catch {
+        ignorePopstatePending = false;
+      }
+    }
+
+    if (wasMap && isMobile) {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: savedDeparturesScrollY, behavior: 'instant' });
+      });
+    }
+  }
+
   updateDocumentTitle();
 
   if (isMap) {
     ensureMapModule().then((mc) => {
       if (state.activeTab !== 'map') return;
       window.requestAnimationFrame(() => {
+        if (state.activeTab !== 'map') return;
         const shouldFit = options.fit !== false && !mc.hasActiveRoute();
         mc.renderMap({ fit: shouldFit, openStopId: options.openStopId || null });
+        if (typeof mc.invalidateSize === 'function') {
+          mc.invalidateSize();
+        }
       });
     });
   }
@@ -1791,6 +1842,11 @@ function bindEvents() {
     });
   }
 
+  if (dom.btnMapBack) {
+    dom.btnMapBack.addEventListener('click', () => {
+      switchTab('departures');
+    });
+  }
   if (dom.btnMapRecenter) {
     dom.btnMapRecenter.addEventListener('click', () => {
       ensureMapModule().then((mc) => mc.recenter());
@@ -1805,6 +1861,37 @@ function bindEvents() {
     dom.btnRouteClear.addEventListener('click', () => {
       if (mapController) mapController.clearActiveRoute();
       switchTab('departures');
+    });
+  }
+
+  window.addEventListener('popstate', (ev) => {
+    if (ignorePopstatePending) {
+      ignorePopstatePending = false;
+      return;
+    }
+    const isMapState = Boolean(ev.state && ev.state.liveafgangeView === 'map');
+    if (isMapState && state.activeTab !== 'map') {
+      mapHistoryPushed = true;
+      switchTab('map', { fromPopstate: true });
+    } else if (!isMapState && state.activeTab === 'map') {
+      mapHistoryPushed = false;
+      switchTab('departures', { fromPopstate: true });
+    }
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    if (state.activeTab !== 'map' || !MOBILE_MAP_MQ.matches) return;
+    if (dom.settingsPanel && dom.settingsPanel.open) return;
+    if (document.querySelector('#stops-map .leaflet-popup')) return;
+    switchTab('departures');
+  });
+
+  if (typeof MOBILE_MAP_MQ.addEventListener === 'function') {
+    MOBILE_MAP_MQ.addEventListener('change', () => {
+      if (state.activeTab === 'map' && mapController && typeof mapController.invalidateSize === 'function') {
+        mapController.invalidateSize();
+      }
     });
   }
 

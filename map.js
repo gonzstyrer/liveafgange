@@ -676,15 +676,30 @@ export function createMapController(ctx) {
     return best;
   }
 
+  let resizeRafId = 0;
+  function scheduleInvalidateSize() {
+    if (!mapState.instance || state.activeTab !== 'map') return;
+    if (resizeRafId) return;
+    resizeRafId = window.requestAnimationFrame(() => {
+      resizeRafId = 0;
+      if (mapState.instance && state.activeTab === 'map') {
+        mapState.instance.invalidateSize({ animate: false });
+      }
+    });
+  }
+
   function updateRouteBarUI() {
     if (!dom.mapRouteBar) return;
+    const wasHidden = dom.mapRouteBar.hidden;
     const active = mapState.activeRoute;
     if (!active) {
       dom.mapRouteBar.hidden = true;
+      if (!wasHidden) scheduleInvalidateSize();
       return;
     }
 
     dom.mapRouteBar.hidden = false;
+    if (wasHidden) scheduleInvalidateSize();
     const badgeCls = getBusBadgeClass(active.line, active.category);
     if (dom.mapRouteBadge) {
       dom.mapRouteBadge.className = `map-route-bar-badge ${badgeCls}`;
@@ -2171,12 +2186,18 @@ export function createMapController(ctx) {
     });
   }
 
+  window.addEventListener('resize', scheduleInvalidateSize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', scheduleInvalidateSize);
+  }
+
   return {
     renderMap,
     refreshCountdownInOpenPopup,
     showRouteForDeparture,
     clearActiveRoute,
     syncActiveRouteRealtime,
+    invalidateSize: scheduleInvalidateSize,
     recenter() {
       if (isNtAreaMode()) {
         mapState.ntHasFittedOverview = false;
