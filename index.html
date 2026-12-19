@@ -15,8 +15,8 @@
   </script>
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="description" content="Se kommende busafgange fra din GPS-position eller Aalborg Busterminal (Perron A, B og C), sorteret efter kortest tid eller perron nr.">
-  <meta name="theme-color" content="#f5f3ee" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#12161c" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f3fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191c20" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Busafgange">
@@ -28,7 +28,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261219">
+  <link rel="stylesheet" href="styles.css?v=20261219-m3">
 </head>
 <body>
   <a href="#departures-heading" class="skip-link visually-hidden">Spring til kommende busser</a>
@@ -112,9 +112,8 @@
         </div>
 
         <div class="constraints-row">
-          <label class="constraint-tag is-control" for="select-radius">
-            <span>Radius:</span>
-            <select id="select-radius" name="radius" class="constraint-select">
+          <div class="m3-radius-dropdown" id="radius-dropdown">
+            <select id="select-radius" name="radius" class="visually-hidden" tabindex="-1" aria-hidden="true">
               <option value="25">25 m</option>
               <option value="50" selected>50 m</option>
               <option value="100">100 m</option>
@@ -124,7 +123,32 @@
               <option value="1000">1000 m</option>
               <option value="nt">Hele NT-området</option>
             </select>
-          </label>
+            <button
+              type="button"
+              class="m3-radius-trigger"
+              id="btn-radius-trigger"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="radius-menu"
+            >
+              <span aria-hidden="true">✓</span>
+              <span id="radius-trigger-label">50 m</span>
+              <svg class="m3-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <div class="m3-radius-menu" id="radius-menu" role="menu" aria-label="Vælg søgeradius" hidden>
+              <button type="button" class="m3-radius-item" role="menuitemradio" aria-checked="false" data-radius="25"><span>25 m</span><span class="m3-check" hidden>✓</span></button>
+              <button type="button" class="m3-radius-item" role="menuitemradio" aria-checked="true" data-radius="50"><span>50 m</span><span class="m3-check">✓</span></button>
+              <button type="button" class="m3-radius-item" role="menuitemradio" aria-checked="false" data-radius="100"><span>100 m</span><span class="m3-check" hidden>✓</span></button>
+              <button type="button" class="m3-radius-item" role="menuitemradio" aria-checked="false" data-radius="150"><span>150 m</span><span class="m3-check" hidden>✓</span></button>
+              <button type="button" class="m3-radius-item" role="menuitemradio" aria-checked="false" data-radius="250"><span>250 m</span><span class="m3-check" hidden>✓</span></button>
+              <button type="button" class="m3-radius-item" role="menuitemradio" aria-checked="false" data-radius="500"><span>500 m</span><span class="m3-check" hidden>✓</span></button>
+              <button type="button" class="m3-radius-item" role="menuitemradio" aria-checked="false" data-radius="1000"><span>1000 m</span><span class="m3-check" hidden>✓</span></button>
+              <div class="m3-radius-sep" role="separator"></div>
+              <button type="button" class="m3-radius-item is-nt" role="menuitemradio" aria-checked="false" data-radius="nt"><span>Hele NT-området</span><span class="m3-check" hidden>✓</span></button>
+            </div>
+          </div>
           <label class="constraint-tag is-control" for="select-duration">
             <span>Maks:</span>
             <select id="select-duration" name="duration" class="constraint-select">
@@ -183,26 +207,30 @@
       <!-- Status / Error Notice -->
       <div class="notice-banner" id="notice-banner" hidden role="status" aria-live="polite"></div>
 
-      <!-- View Tabs: Afgange | Kort -->
+      <!-- View Tabs: Afgange | Kort (M3 Bottom Navigation Bar on mobile) -->
       <div class="view-tabs" id="view-tabs" role="tablist" aria-label="Skift mellem afgangstavle og kort">
         <button type="button" class="view-tab is-active" id="tab-departures" role="tab" aria-selected="true" tabindex="0" data-tab="departures">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="8" y1="6" x2="21" y2="6"/>
-            <line x1="8" y1="12" x2="21" y2="12"/>
-            <line x1="8" y1="18" x2="21" y2="18"/>
-            <line x1="3" y1="6" x2="3.01" y2="6"/>
-            <line x1="3" y1="12" x2="3.01" y2="12"/>
-            <line x1="3" y1="18" x2="3.01" y2="18"/>
-          </svg>
+          <span class="m3-nav-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="8" y1="6" x2="21" y2="6"/>
+              <line x1="8" y1="12" x2="21" y2="12"/>
+              <line x1="8" y1="18" x2="21" y2="18"/>
+              <line x1="3" y1="6" x2="3.01" y2="6"/>
+              <line x1="3" y1="12" x2="3.01" y2="12"/>
+              <line x1="3" y1="18" x2="3.01" y2="18"/>
+            </svg>
+          </span>
           <span>Afgange</span>
           <span class="tab-badge" id="tab-dep-count">0</span>
         </button>
         <button type="button" class="view-tab" id="tab-map" role="tab" aria-selected="false" tabindex="-1" data-tab="map">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/>
-            <line x1="8" y1="2" x2="8" y2="18"/>
-            <line x1="16" y1="6" x2="16" y2="22"/>
-          </svg>
+          <span class="m3-nav-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/>
+              <line x1="8" y1="2" x2="8" y2="18"/>
+              <line x1="16" y1="6" x2="16" y2="22"/>
+            </svg>
+          </span>
           <span>Kort</span>
           <span class="tab-badge" id="tab-stops-count">0</span>
         </button>
@@ -387,6 +415,13 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=20261219"></script>
+  <button type="button" class="m3-fab-gps" id="btn-fab-gps" aria-label="Brug min GPS" title="Brug min GPS">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3.2"/>
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>
+    </svg>
+  </button>
+
+  <script type="module" src="app.js?v=20261219-m3"></script>
 </body>
 </html>

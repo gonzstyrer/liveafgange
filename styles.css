@@ -8,78 +8,122 @@
   :root {
     color-scheme: light dark;
 
-    /* Base target size (bumped to 44px on coarse/touch pointers) */
-    --target-size: 36px;
+    /* Base target size (bumped to 48dp touch standard on coarse pointers) */
+    --target-size: 40px;
 
-    /* Semantic surfaces & borders via Baseline Widely Available light-dark() */
-    --bg-page: light-dark(hsl(42 22% 95%), hsl(215 22% 9%));
-    --bg-surface: light-dark(hsl(0 0% 100%), hsl(215 19% 13%));
-    --bg-surface-subtle: light-dark(hsl(42 18% 92%), hsl(215 18% 17%));
-    --bg-surface-hover: light-dark(hsl(42 25% 97%), hsl(215 18% 20%));
+    /* =====================================================================
+       Material Design 3 Tonal Color Roles (Seed: Nordjysk Transit Blue #0061A4)
+       ===================================================================== */
+    --md-primary: light-dark(#0061a4, #9ecaff);
+    --md-on-primary: light-dark(#ffffff, #003258);
+    --md-primary-container: light-dark(#d1e4ff, #00497d);
+    --md-on-primary-container: light-dark(#001d36, #d1e4ff);
 
-    --border-subtle: light-dark(hsl(215 16% 85%), hsl(215 16% 24%));
-    --border-strong: light-dark(hsl(215 18% 70%), hsl(215 16% 36%));
-    /* WCAG 1.4.11 (>= 3:1) border token for interactive controls */
-    --border-control: light-dark(hsl(215 16% 52%), hsl(215 14% 49%));
+    --md-secondary: light-dark(#535f70, #bbc7db);
+    --md-on-secondary: light-dark(#ffffff, #253140);
+    --md-secondary-container: light-dark(#d7e3f7, #3b4858);
+    --md-on-secondary-container: light-dark(#101c2b, #d7e3f7);
 
-    /* WCAG 1.4.3 (>= 4.5:1) text tokens on all surfaces */
-    --text-primary: light-dark(hsl(216 26% 12%), hsl(42 20% 95%));
-    --text-secondary: light-dark(hsl(215 16% 34%), hsl(215 14% 74%));
-    --text-muted: light-dark(hsl(215 15% 42%), hsl(215 14% 66%));
+    --md-tertiary: light-dark(#6b5778, #d6bee4);
+    --md-on-tertiary: light-dark(#ffffff, #3b2948);
+    --md-tertiary-container: light-dark(#f2daff, #523f5f);
+    --md-on-tertiary-container: light-dark(#251431, #f2daff);
 
-    /* Primary civic transit blue (light) + warm amber (dark) */
-    --accent: light-dark(hsl(208 92% 34%), hsl(43 96% 54%));
-    --accent-hover: light-dark(hsl(208 92% 28%), hsl(43 96% 62%));
-    --accent-fg: light-dark(hsl(0 0% 100%), hsl(216 30% 10%));
-    --accent-soft: light-dark(hsl(208 70% 94%), hsla(43, 96%, 54%, 0.14));
+    --md-error: light-dark(#ba1a1a, #ffb4ab);
+    --md-on-error: light-dark(#ffffff, #690005);
+    --md-error-container: light-dark(#ffdad6, #93000a);
+    --md-on-error-container: light-dark(#410002, #ffdad6);
 
-    --urgent-bg: light-dark(hsl(12 85% 96%), hsla(14, 88%, 55%, 0.14));
-    --urgent-text: light-dark(hsl(12 76% 38%), hsl(14 92% 68%));
-    --soon-text: light-dark(hsl(30 92% 30%), hsl(43 96% 62%));
-    --ontime-bg: light-dark(hsla(152, 68%, 35%, 0.14), hsla(152, 68%, 50%, 0.18));
-    --ontime-text: light-dark(hsl(152 68% 26%), hsl(152 68% 58%));
-    --delay-bg: light-dark(hsl(35 95% 92%), hsla(38, 95%, 54%, 0.16));
-    --delay-text: light-dark(hsl(24 86% 34%), hsl(38 95% 68%));
-    --cancelled-bg: light-dark(hsl(0 75% 95%), hsla(0, 75%, 55%, 0.16));
-    --cancelled-text: light-dark(hsl(0 72% 40%), hsl(0 82% 70%));
+    /* M3 Surface Container Hierarchy */
+    --md-surface: light-dark(#fdfcff, #111318);
+    --md-on-surface: light-dark(#1a1c1e, #e2e2e9);
+    --md-on-surface-variant: light-dark(#43474e, #c3c7cf);
+    --md-surface-container-lowest: light-dark(#ffffff, #0c0e13);
+    --md-surface-container-low: light-dark(#f3f3fa, #191c20);
+    --md-surface-container: light-dark(#ededf4, #1d2024);
+    --md-surface-container-high: light-dark(#e7e8ee, #282a2f);
+    --md-surface-container-highest: light-dark(#e1e2e8, #33353a);
+
+    --md-outline: light-dark(#73777f, #8d9199);
+    --md-outline-variant: light-dark(#c3c7cf, #43474e);
+
+    /* Semantic app tokens mapped strictly to M3 roles */
+    --bg-page: var(--md-surface);
+    --bg-surface: var(--md-surface-container-lowest);
+    --bg-surface-subtle: var(--md-surface-container-low);
+    --bg-surface-hover: var(--md-surface-container);
+
+    --border-subtle: var(--md-outline-variant);
+    --border-strong: var(--md-outline);
+    --border-control: var(--md-outline);
+
+    --text-primary: var(--md-on-surface);
+    --text-secondary: var(--md-on-surface-variant);
+    --text-muted: var(--md-on-surface-variant);
+
+    --accent: var(--md-primary);
+    --accent-hover: light-dark(#004f87, #b7d7ff);
+    --accent-fg: var(--md-on-primary);
+    --accent-soft: var(--md-primary-container);
+
+    --urgent-bg: var(--md-error-container);
+    --urgent-text: var(--md-on-error-container);
+    --soon-text: light-dark(#8f4c00, #ffb870);
+    --ontime-bg: light-dark(#c4eed0, #0f5223);
+    --ontime-text: light-dark(#072711, #c4eed0);
+    --delay-bg: light-dark(#ffddb8, #6d3900);
+    --delay-text: light-dark(#2e1500, #ffddb8);
+    --cancelled-bg: var(--md-error-container);
+    --cancelled-text: var(--md-on-error-container);
 
     /* Danish Bus Line Authentic Badges */
-    --bus-x-bg: hsl(208 96% 33%);
-    --bus-x-fg: hsl(0 0% 100%);
-    --bus-a-bg: hsl(356 78% 45%);
-    --bus-a-fg: hsl(0 0% 100%);
-    --bus-s-bg: hsl(200 92% 36%);
-    --bus-s-fg: hsl(0 0% 100%);
-    --bus-std-bg: hsl(43 96% 50%);
-    --bus-std-fg: hsl(216 30% 12%);
-    --bus-regional-bg: light-dark(hsl(215 14% 44%), hsl(215 13% 38%));
-    --bus-regional-fg: hsl(0 0% 98%);
-    --bus-night-bg: light-dark(hsl(218 28% 18%), hsl(215 20% 24%));
-    --bus-night-fg: light-dark(hsl(44 95% 64%), hsl(44 98% 66%));
+    --bus-x-bg: #00559c;
+    --bus-x-fg: #ffffff;
+    --bus-a-bg: #c81d25;
+    --bus-a-fg: #ffffff;
+    --bus-s-bg: #0077b6;
+    --bus-s-fg: #ffffff;
+    --bus-std-bg: #f5b700;
+    --bus-std-fg: #161d27;
+    --bus-regional-bg: light-dark(#5a6573, #4c5663);
+    --bus-regional-fg: #ffffff;
+    --bus-night-bg: light-dark(#1f2937, #2c3748);
+    --bus-night-fg: #f7cf57;
 
     /* Scrollbar & native UI theming */
-    --scrollbar-track: light-dark(hsl(42 18% 92%), hsl(215 20% 11%));
-    --scrollbar-thumb: light-dark(hsl(215 14% 58%), hsl(215 14% 38%));
+    --scrollbar-track: var(--md-surface-container-low);
+    --scrollbar-thumb: var(--md-outline-variant);
 
-    /* Elevation & shape */
+    /* M3 Elevation & Shape Scale */
     --shadow-sm: light-dark(
-      0 1px 2px hsla(216, 30%, 12%, 0.06),
-      0 1px 2px hsla(0, 0%, 0%, 0.3)
+      0 1px 2px rgba(0, 0, 0, 0.08), 0 1px 3px 1px rgba(0, 0, 0, 0.05),
+      0 1px 3px 1px rgba(0, 0, 0, 0.30), 0 1px 2px rgba(0, 0, 0, 0.40)
     );
     --shadow-md: light-dark(
-      0 4px 14px hsla(216, 30%, 12%, 0.06),
-      0 6px 20px hsla(0, 0%, 0%, 0.38)
+      0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 6px 2px rgba(0, 0, 0, 0.06),
+      0 2px 6px 2px rgba(0, 0, 0, 0.32), 0 1px 2px rgba(0, 0, 0, 0.45)
     );
+    --md-elev-2: light-dark(
+      0 1px 2px rgba(0, 0, 0, 0.12), 0 2px 6px 2px rgba(0, 0, 0, 0.09),
+      0 2px 6px 2px rgba(0, 0, 0, 0.36), 0 1px 2px rgba(0, 0, 0, 0.50)
+    );
+    --md-elev-3: light-dark(
+      0 4px 8px 3px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.16),
+      0 4px 8px 3px rgba(0, 0, 0, 0.40), 0 1px 3px rgba(0, 0, 0, 0.55)
+    );
+    --radius-xs: 4px;
     --radius-sm: 8px;
-    --radius-md: 14px;
-    --radius-lg: 18px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 28px;
+    --radius-full: 9999px;
 
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-    --transition-fast: 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    --transition-fast: 180ms cubic-bezier(0.2, 0, 0, 1);
 
-    accent-color: var(--accent);
+    accent-color: var(--md-primary);
     scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 
@@ -2343,6 +2387,429 @@
   @keyframes skeletonPulse {
     0%, 100% { opacity: 0.5; }
     50% { opacity: 0.95; }
+  }
+
+  /* =========================================================================
+     Material Design 3 Component Refinements (Afgange & Mobile Bottom Nav)
+     ========================================================================= */
+
+  /* M3 Small Top App Bar (64dp tonal surface-container-low) */
+  .topbar {
+    background-color: var(--md-surface-container-low);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: var(--radius-xl);
+    padding: 10px 14px;
+    min-block-size: 64px;
+    box-shadow: none;
+  }
+
+  .brand-mark {
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    border-radius: var(--radius-full);
+    box-shadow: none;
+  }
+
+  .mode-badge {
+    border-radius: var(--radius-full);
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    border-color: transparent;
+  }
+
+  .icon-btn {
+    border-radius: var(--radius-full);
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--md-on-surface-variant);
+  }
+
+  .icon-btn:hover {
+    background-color: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+    border-color: transparent;
+  }
+
+  /* M3 Tonal Location Card */
+  .location-bar {
+    background-color: var(--md-surface-container-low);
+    border: 0;
+    border-radius: 20px;
+    box-shadow: none;
+  }
+
+  /* M3 Filled & Tonal Pill Buttons */
+  .btn-primary {
+    background-color: var(--md-primary);
+    color: var(--md-on-primary);
+    border: 0;
+    border-radius: var(--radius-full);
+    box-shadow: none;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .btn-secondary {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    border: 0;
+    border-radius: var(--radius-full);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--md-on-secondary-container) 8%, var(--md-secondary-container));
+  }
+
+  /* M3 Filter Chips & Expandable Distance Dropdown Menu */
+  .constraint-tag.is-control {
+    background-color: var(--md-surface-container-lowest);
+    border: 1px solid var(--md-outline);
+    border-radius: var(--radius-sm);
+    color: var(--md-on-surface-variant);
+    min-block-size: 36px;
+  }
+
+  .constraint-tag.is-control:hover {
+    background-color: var(--md-surface-container);
+    border-color: var(--md-outline);
+  }
+
+  .constraint-tag.is-overridden {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    border-color: transparent;
+  }
+
+  .m3-radius-dropdown {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .m3-radius-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-block-size: 36px;
+    padding: 0 10px 0 12px;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    font: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color var(--transition-fast), box-shadow var(--transition-fast);
+  }
+
+  .m3-radius-trigger:hover {
+    background-color: color-mix(in srgb, var(--md-on-secondary-container) 8%, var(--md-secondary-container));
+  }
+
+  .m3-radius-trigger.is-overridden {
+    background-color: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+  }
+
+  .m3-radius-trigger .m3-chevron {
+    transition: transform var(--transition-fast);
+    flex-shrink: 0;
+  }
+
+  .m3-radius-trigger[aria-expanded="true"] .m3-chevron {
+    transform: rotate(180deg);
+  }
+
+  .m3-radius-menu {
+    position: absolute;
+    inset-block-start: calc(100% + 6px);
+    inset-inline-start: 0;
+    z-index: 60;
+    min-inline-size: 196px;
+    padding: 6px 0;
+    border-radius: var(--radius-xs);
+    background-color: var(--md-surface-container);
+    border: 1px solid var(--md-outline-variant);
+    box-shadow: var(--md-elev-2);
+  }
+
+  .m3-radius-menu[hidden] {
+    display: none;
+  }
+
+  .m3-radius-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    inline-size: 100%;
+    min-block-size: 42px;
+    padding: 0 14px;
+    border: 0;
+    background: transparent;
+    color: var(--md-on-surface);
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 500;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color var(--transition-fast);
+  }
+
+  .m3-radius-item:hover,
+  .m3-radius-item:focus-visible {
+    background-color: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+    outline: none;
+  }
+
+  .m3-radius-item[aria-checked="true"] {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    font-weight: 700;
+  }
+
+  .m3-radius-item.is-nt {
+    color: var(--md-primary);
+    font-weight: 600;
+  }
+
+  .m3-radius-sep {
+    block-size: 1px;
+    margin: 4px 0;
+    background-color: var(--md-outline-variant);
+  }
+
+  /* M3 Segmented Button for Aalborg Busterminal (A | B | C) */
+  .preset-grid {
+    gap: 0;
+    border: 1px solid var(--md-outline);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+    background-color: transparent;
+  }
+
+  .preset-btn {
+    border: 0;
+    border-inline-end: 1px solid var(--md-outline);
+    border-radius: 0;
+    background-color: transparent;
+    box-shadow: none;
+    justify-content: center;
+    padding: 10px 12px;
+    min-block-size: 44px;
+  }
+
+  .preset-btn:last-child {
+    border-inline-end: 0;
+  }
+
+  .preset-btn:hover {
+    background-color: color-mix(in srgb, var(--md-on-surface) 8%, transparent);
+    border-color: var(--md-outline);
+  }
+
+  .preset-btn.is-active {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+    border-color: var(--md-outline);
+    box-shadow: none;
+  }
+
+  .preset-btn.is-active .preset-badge {
+    background-color: var(--md-primary);
+    color: var(--md-on-primary);
+  }
+
+  .preset-badge {
+    border-radius: var(--radius-full);
+    background-color: var(--md-surface-container-highest);
+    color: var(--md-on-surface);
+  }
+
+  /* M3 Departure List Cards */
+  .departure-row {
+    background-color: var(--md-surface-container-lowest);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: var(--radius-lg);
+    box-shadow: none;
+  }
+
+  .departure-row:hover {
+    background-color: var(--md-surface-container-low);
+    border-color: var(--md-outline);
+  }
+
+  .departure-row.is-next {
+    border-color: var(--md-primary);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .count-pill {
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+    border-radius: var(--radius-full);
+  }
+
+  .stop-chip-btn {
+    border-radius: var(--radius-sm);
+    background-color: var(--md-surface-container-low);
+    border-color: var(--md-outline-variant);
+  }
+
+  /* M3 Tonal Desktop Tabs */
+  .view-tabs {
+    background-color: var(--md-surface-container);
+    border: 0;
+    border-radius: var(--radius-full);
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .view-tab {
+    border-radius: var(--radius-full);
+    border: 0;
+    color: var(--md-on-surface-variant);
+    min-block-size: 40px;
+  }
+
+  .view-tab::after {
+    display: none;
+  }
+
+  .view-tab.is-active,
+  .view-tab[aria-selected="true"] {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+  }
+
+  /* M3 Floating Action Button (GPS quick action on mobile) */
+  .m3-fab-gps {
+    display: none;
+  }
+
+  @media (max-width: 767px) {
+    /* Space at bottom so content never hides behind M3 Bottom Navigation Bar */
+    .app-shell {
+      padding-block-end: calc(96px + env(safe-area-inset-bottom, 0px));
+    }
+
+    /* Stack Segmented Button cleanly without internal wrapping */
+    .preset-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .preset-btn {
+      flex-direction: column;
+      gap: 3px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+
+    .preset-text span {
+      display: none;
+    }
+
+    .preset-text strong {
+      font-size: 0.78rem;
+    }
+
+    /* M3 Bottom Navigation Bar (80dp, 2 items: Afgange | Kort) */
+    .view-tabs {
+      position: fixed;
+      inset-inline: 0;
+      inset-block-end: 0;
+      z-index: 400;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0;
+      min-block-size: calc(76px + env(safe-area-inset-bottom, 0px));
+      padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+      border-radius: 0;
+      border-block-start: 1px solid var(--md-outline-variant);
+      background-color: var(--md-surface-container);
+      box-shadow: var(--md-elev-2);
+    }
+
+    html.is-map-open .view-tabs {
+      display: none;
+    }
+
+    .view-tab {
+      position: relative;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: var(--radius-md);
+      background: transparent !important;
+      color: var(--md-on-surface-variant);
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .view-tab .m3-nav-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      inline-size: 64px;
+      block-size: 32px;
+      border-radius: var(--radius-full);
+      transition: background-color var(--transition-fast), color var(--transition-fast);
+    }
+
+    .view-tab.is-active .m3-nav-icon,
+    .view-tab[aria-selected="true"] .m3-nav-icon {
+      background-color: var(--md-secondary-container);
+      color: var(--md-on-secondary-container);
+    }
+
+    .view-tab.is-active,
+    .view-tab[aria-selected="true"] {
+      color: var(--md-on-surface);
+    }
+
+    .view-tab .tab-badge {
+      position: absolute;
+      inset-block-start: 2px;
+      inset-inline-start: calc(50% + 14px);
+      min-inline-size: 18px;
+      block-size: 18px;
+      padding: 0 5px;
+      font-size: 0.68rem;
+      background-color: var(--md-primary);
+      color: var(--md-on-primary);
+    }
+
+    /* M3 Floating Action Button for quick GPS refresh above bottom nav */
+    .m3-fab-gps {
+      position: fixed;
+      inset-inline-end: 16px;
+      inset-block-end: calc(92px + env(safe-area-inset-bottom, 0px));
+      z-index: 390;
+      inline-size: 56px;
+      block-size: 56px;
+      border: 0;
+      border-radius: var(--radius-lg);
+      background-color: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      box-shadow: var(--md-elev-3);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+    }
+
+    .m3-fab-gps:active {
+      transform: scale(0.95);
+    }
+
+    html.is-map-open .m3-fab-gps {
+      display: none;
+    }
   }
 }
 
